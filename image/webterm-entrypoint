@@ -1,0 +1,80 @@
+#!/bin/sh
+# webterm-entrypoint: optional per-start setup, then exec ttyd.
+#
+# Everything is configured through environment variables, so a derived
+# image or a pod spec can change behaviour without a new entrypoint:
+#
+#   WEBTERM_PORT           ttyd listen port (default 7681).
+#   WEBTERM_SHELL          program ttyd runs per session (default: the
+#                          user's login shell from /etc/passwd).
+#   WEBTERM_TTYD_ARGS      extra ttyd arguments, word-split (default empty).
+#   WEBTERM_DOTFILES_URL   git URL cloned fresh on every start (optional).
+#   WEBTERM_DOTFILES_DIR   clone target (default $HOME/dotfiles).
+#   WEBTERM_GIT_KEY        SSH private key for that clone (optional).
+#   WEBTERM_GIT_KNOWN_HOSTS known_hosts for that clone (required with a key).
+#   WEBTERM_SETUP          shell command run after the clone (optional).
+#
+# The key is usually a Kubernetes Secret mount: root-owned or mode 0444.
+# OpenSSH refuses a key the user does not own or that is group/world
+# readable, so it is copied to a private temp file and removed afterwards.
+# -F /dev/null keeps a ~/.ssh/config written by an earlier setup run out of
+# the clone. Host keys are checked strictly: a missing known_hosts line
+# fails the start instead of trusting on first use.
+#
+# A failing clone or setup command exits before ttyd starts, so the pod
+# restarts visibly instead of serving a half-configured shell.
+set -eu
+
+: "${HOME:=$(getent passwd "$(id -un)" | cut -d: -f6)}"
+export HOME
+
+die() {
+    printf 'webterm: %s\n' "$*" >&2
+    exit 1
+}
+
+# git_ssh_command prints the GIT_SSH_COMMAND for a key clone. $1 is the
+# private copy of the key.
+git_ssh_command() {
+    printf 'ssh -F /dev/null -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%s' \
+        "$1" "$WEBTERM_GIT_KNOWN_HOSTS"
+}
+
+clone_dotfiles() {
+    dir=${WEBTERM_DOTFILES_DIR:-$HOME/dotfiles}
+    export GIT_TERMINAL_PROMPT=0
+    tmpkey=
+    if [ -n "${WEBTERM_GIT_KEY:-}" ]; then
+        [ -r "$WEBTERM_GIT_KEY" ] || die "cannot read WEBTERM_GIT_KEY $WEBTERM_GIT_KEY"
+        [ -r "${WEBTERM_GIT_KNOWN_HOSTS:-}" ] || die "WEBTERM_GIT_KEY needs a readable WEBTERM_GIT_KNOWN_HOSTS"
+        tmpkey=$(mktemp)
+        trap 'rm -f "$tmpkey"' EXIT
+        cp "$WEBTERM_GIT_KEY" "$tmpkey"
+        chmod 600 "$tmpkey"
+        GIT_SSH_COMMAND=$(git_ssh_command "$tmpkey")
+        export GIT_SSH_COMMAND
+    fi
+    mkdir -p "$(dirname "$dir")"
+    rm -rf "$dir"
+    git clone "$WEBTERM_DOTFILES_URL" "$dir"
+    if [ -n "$tmpkey" ]; then
+        rm -f "$tmpkey"
+        trap - EXIT
+        unset GIT_SSH_COMMAND
+    fi
+}
+
+if [ -n "${WEBTERM_DOTFILES_URL:-}" ]; then
+    clone_dotfiles
+fi
+
+if [ -n "${WEBTERM_SETUP:-}" ]; then
+    sh -c "$WEBTERM_SETUP"
+fi
+
+shell=${WEBTERM_SHELL:-$(getent passwd "$(id -un)" | cut -d: -f7)}
+[ -n "$shell" ] || die "no shell: set WEBTERM_SHELL"
+cd "$HOME"
+# WEBTERM_TTYD_ARGS is word-split on purpose: it carries several flags.
+# shellcheck disable=SC2086
+exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" ${WEBTERM_TTYD_ARGS:-} "$shell"

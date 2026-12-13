@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="webterm logo">
+  <title>webterm — a shell in the browser</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071a1c"/>
+      <stop offset=".55" stop-color="#0d2b30"/>
+      <stop offset="1" stop-color="#132046"/>
+    </linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".52" r=".55">
+      <stop offset="0" stop-color="#34d399" stop-opacity=".26"/>
+      <stop offset=".7" stop-color="#22d3ee" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a7f3d0"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="window" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a1416"/>
+      <stop offset="1" stop-color="#050b0d"/>
+    </linearGradient>
+  </defs>
+
+  <!-- badge -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#halo)"/>
+  <rect x="22" y="22" width="468" height="468" rx="107" fill="none" stroke="#34d399" stroke-opacity=".18" stroke-width="2"/>
+
+  <!-- the web: faint meridians and parallels behind the window -->
+  <g fill="none" stroke="#5eead4" stroke-width="1.5">
+    <circle cx="256" cy="262" r="200" stroke-opacity=".08"/>
+    <ellipse cx="256" cy="262" rx="90" ry="200" stroke-opacity=".07"/>
+    <ellipse cx="256" cy="262" rx="160" ry="200" stroke-opacity=".05" stroke-dasharray="2 7"/>
+    <line x1="56" y1="262" x2="456" y2="262" stroke-opacity=".07"/>
+    <path d="M78 172 Q256 132 434 172 M78 352 Q256 392 434 352" stroke-opacity=".06"/>
+  </g>
+
+  <!-- browser window -->
+  <rect x="92" y="128" width="328" height="252" rx="26" fill="url(#window)" stroke="#5eead4" stroke-opacity=".55" stroke-width="3"/>
+  <path d="M92 178 H420" stroke="#5eead4" stroke-opacity=".35" stroke-width="2"/>
+  <circle cx="124" cy="153" r="8" fill="#fb7185"/>
+  <circle cx="150" cy="153" r="8" fill="#fbbf24"/>
+  <circle cx="176" cy="153" r="8" fill="#34d399"/>
+  <!-- address bar -->
+  <rect x="204" y="143" width="190" height="20" rx="10" fill="#5eead4" fill-opacity=".12"/>
+  <path d="M216 153 h10 M231 153 h44" stroke="#5eead4" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- the shell: a prompt chevron and a blinking-block cursor -->
+  <path d="M140 228 L196 270 L140 312" fill="none" stroke="url(#glyph)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="222" y="296" width="78" height="22" rx="5" fill="url(#glyph)"/>
+  <rect x="318" y="226" width="30" height="92" rx="5" fill="#34d399" fill-opacity=".85"/>
+
+  <!-- the wire: a websocket link from the window down to a server -->
+  <path d="M256 380 V418" stroke="#5eead4" stroke-opacity=".55" stroke-width="3" stroke-dasharray="3 8" stroke-linecap="round"/>
+  <rect x="206" y="418" width="100" height="26" rx="8" fill="none" stroke="#5eead4" stroke-opacity=".6" stroke-width="3"/>
+  <circle cx="224" cy="431" r="4" fill="#34d399"/>
+  <path d="M240 431 h50" stroke="#5eead4" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>
+</svg>

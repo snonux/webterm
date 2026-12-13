@@ -1,0 +1,39 @@
+#!/bin/sh
+# install-ttyd: download the pinned upstream ttyd release binary, check its
+# sha256 against the release's SHA256SUMS line, and install it to
+# /usr/local/bin/ttyd. ttyd is not packaged by Fedora, and the upstream
+# release asset is a static binary (not a tarball).
+#
+# Upstream: https://github.com/tsl0922/ttyd (MIT, see
+# third_party/ttyd/LICENSE). The license is copied next to the binary at
+# /usr/share/licenses/ttyd/LICENSE by the Dockerfile.
+#
+# Bumping the release means updating TTYD_RELEASE, both sums (from the
+# release's SHA256SUMS file) and TTYD_VERSION_LINE (stdout of
+# `ttyd --version`; the upstream build appends its commit).
+set -eu
+
+TTYD_RELEASE=1.7.7
+TTYD_VERSION_LINE='ttyd version 1.7.7-40e79c7'
+SUM_X86_64=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+SUM_AARCH64=b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+
+arch=$(uname -m)
+case "$arch" in
+    x86_64) sum=$SUM_X86_64 ;;
+    aarch64) sum=$SUM_AARCH64 ;;
+    *)
+        printf 'install-ttyd: no pinned ttyd %s asset for %s\n' "$TTYD_RELEASE" "$arch" >&2
+        exit 1
+        ;;
+esac
+
+dest=/usr/local/bin/ttyd
+url="https://github.com/tsl0922/ttyd/releases/download/${TTYD_RELEASE}/ttyd.${arch}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL -o "$tmp/ttyd" "$url"
+printf '%s  %s\n' "$sum" "$tmp/ttyd" | sha256sum -c -
+install -D -m 0755 "$tmp/ttyd" "$dest"
+"$dest" --version | grep -qx "$TTYD_VERSION_LINE"

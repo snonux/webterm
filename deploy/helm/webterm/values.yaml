@@ -1,0 +1,55 @@
+# Image built from image/Dockerfile (or an image derived from it).
+image:
+  repository: webterm
+  tag: latest
+  # Prefer pinning a digest ("sha256:..."); it wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Extra environment for webterm-entrypoint (WEBTERM_DOTFILES_URL,
+# WEBTERM_SETUP, WEBTERM_TTYD_ARGS, ...). See the README.
+env: []
+
+# Clone a dotfiles repository over SSH on every start. The Secret is not
+# created by this chart; it must hold the keys "key" (a read-only deploy
+# key) and "known_hosts" (an unhashed line for the git host).
+dotfiles:
+  url: ""
+  existingSecret: ""
+  mountPath: /run/secrets/dotfiles
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 100m
+  limits:
+    memory: 1Gi
+    cpu: "1"
+
+service:
+  port: 7681
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  #  - term.example.org
+  tls: []
+  #  - secretName: term-tls
+  #    hosts: [term.example.org]
+
+# A shell is remote code execution by design: never expose it without
+# authentication. With Traefik this chart can add a basicAuth Middleware
+# that reads htpasswd lines from an existing Secret (key "users").
+traefik:
+  basicAuth:
+    enabled: false
+    existingSecret: ""
+
+# Extra pod spec pieces for site-specific needs (sidecars, init containers,
+# volumes, mounts). Kept generic on purpose.
+extraContainers: []
+initContainers: []
+extraVolumes: []
+extraVolumeMounts: []

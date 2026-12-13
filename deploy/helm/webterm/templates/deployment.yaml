@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "webterm.name" . }}
+  labels:
+    {{- include "webterm.labels" . | nindent 4 }}
+spec:
+  # One ttyd process per release. Recreate: a second pod would run the
+  # per-start setup again while the old shell is still up.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "webterm.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "webterm.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: webterm
+          image: {{ include "webterm.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # allowPrivilegeEscalation stays unset: in-image sudo is setuid.
+          ports:
+            - name: http
+              containerPort: 7681
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: http
+          env:
+            {{- if .Values.dotfiles.url }}
+            - name: WEBTERM_DOTFILES_URL
+              value: {{ .Values.dotfiles.url | quote }}
+            {{- end }}
+            {{- if .Values.dotfiles.existingSecret }}
+            - name: WEBTERM_GIT_KEY
+              value: {{ printf "%s/key" .Values.dotfiles.mountPath | quote }}
+            - name: WEBTERM_GIT_KNOWN_HOSTS
+              value: {{ printf "%s/known_hosts" .Values.dotfiles.mountPath | quote }}
+            {{- end }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.dotfiles.existingSecret }}
+            - name: dotfiles
+              mountPath: {{ .Values.dotfiles.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with .Values.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- if .Values.dotfiles.existingSecret }}
+        # 0444: the entrypoint runs unprivileged and copies the key to a
+        # private 0600 file before OpenSSH sees it.
+        - name: dotfiles
+          secret:
+            secretName: {{ .Values.dotfiles.existingSecret }}
+            defaultMode: 0444
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
