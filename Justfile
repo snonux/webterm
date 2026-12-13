@@ -38,6 +38,7 @@ e2e-local:
 e2e-client:
     python3 e2e/client_e2e.py
 
-# Regenerate assets/screenshot.png from the local container.
+# Regenerate assets/screenshot.png from the local container. The address
+# bar shows a placeholder name, not where any real instance runs.
 screenshot:
-    python3 tools/screenshot.py http://127.0.0.1:{{PORT}}/ assets/screenshot.png
+    python3 tools/screenshot.py http://127.0.0.1:{{PORT}}/ assets/screenshot.png term.f3s.foo.zone

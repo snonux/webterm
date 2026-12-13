@@ -13,7 +13,9 @@ end-to-end checker logs in and runs a command the way the browser does.
 
 The screenshot is a fresh `just run` container: fish as user `term`,
 passwordless sudo, ttyd's xterm.js client. It is regenerated with
-`just screenshot`, which types those commands through headless Chrome.
+`just screenshot`, which types those commands through headless Chrome and
+draws a browser window around the result. The address bar shows a
+placeholder name (`term.f3s.foo.zone`), not where a real instance runs.
 
 > **A web shell is remote code execution by design.** Never expose it
 > without authentication and TLS in front. The chart refuses to enable the
@@ -32,7 +34,7 @@ passwordless sudo, ttyd's xterm.js client. It is regenerated with
 | `deploy/helm/webterm` | Helm chart: Deployment, Service, optional Ingress and Traefik basic auth. |
 | `e2e/webterm_e2e.py` | Standard-library-only end-to-end check: TLS, 401 without credentials, ttyd token, websocket session, prompt, command output. |
 | `e2e/client_e2e.py` | Browser check in headless Chrome: phone emulation (layout, key bar, gestures) and a desktop window. |
-| `tools/screenshot.py` | Regenerates `assets/screenshot.png`. |
+| `tools/screenshot.py` | Regenerates `assets/screenshot.png`; `tools/browser-frame.html` is the window drawn around it. |
 
 ## Quick start
 

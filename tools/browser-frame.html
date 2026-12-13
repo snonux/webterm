@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Browser window drawn around the terminal capture by tools/screenshot.py.
+     Headless Chrome has no UI to capture, so this paints a dark,
+     Chrome-like tab strip and toolbar. {{...}} are filled by the script;
+     the tab strip + toolbar must stay CHROME_BAR (84px) high in total and
+     the margin must match MARGIN (24px). -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; background: transparent; }
+  body { padding: 24px; font: 13px system-ui, "Cantarell", "Noto Sans", sans-serif; }
+  .win { display: inline-block; border-radius: 10px; overflow: hidden;
+         background: #202124; box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 0 1px #3c4043; }
+  .tabs { height: 40px; display: flex; align-items: flex-end; padding: 0 8px;
+          background: #202124; color: #e8eaed; }
+  .tab { height: 32px; width: 230px; display: flex; align-items: center; gap: 8px;
+         padding: 0 12px; background: #35363a; border-radius: 8px 8px 0 0; box-sizing: border-box; }
+  .tab img { width: 16px; height: 16px; border-radius: 3px; }
+  .tab .t { flex: 1; white-space: nowrap; overflow: hidden; }
+  .tab .x, .newtab { color: #9aa0a6; }
+  .newtab { padding: 0 0 7px 12px; font-size: 18px; }
+  .wm { margin-left: auto; align-self: center; display: flex; gap: 18px; color: #9aa0a6; padding-right: 6px; }
+  .bar { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+         background: #35363a; color: #9aa0a6; box-sizing: border-box; font-size: 16px; }
+  .omni { flex: 1; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+          background: #202124; border-radius: 15px; color: #e8eaed; font-size: 14px; }
+  .omni svg { flex: none; }
+  .shot { display: block; }
+</style></head><body><div class="win">
+  <div class="tabs">
+    <div class="tab"><img src="{{LOGO}}" alt=""><span class="t">{{TITLE}}</span><span class="x">✕</span></div>
+    <span class="newtab">+</span>
+    <span class="wm"><span>―</span><span>☐</span><span>✕</span></span>
+  </div>
+  <div class="bar">
+    <span>←</span><span>→</span><span>↻</span>
+    <div class="omni">
+      <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="#9aa0a6" stroke-width="1.6">
+        <rect x="1" y="6" width="10" height="7" rx="1.5"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"/></svg>
+      <span>{{ADDRESS}}</span>
+    </div>
+    <span>⋮</span>
+  </div>
+  <img class="shot" src="{{SHOT}}" alt="">
+</div></body></html>

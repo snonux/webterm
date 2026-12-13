@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- README screenshot: `just screenshot` draws a browser window (tab,
+  toolbar, address bar) around the terminal. The address bar shows a
+  placeholder name.
+
 ## 0.3.0
 
 - Phones and tablets: ttyd's page gets a viewport (it was laid out 980px
