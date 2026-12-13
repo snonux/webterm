@@ -185,7 +185,8 @@
       if (Math.abs(ev.touches[0].clientX - startX) > 8) { moved = true; release(); }
     }, { passive: true });
     button.addEventListener('touchend', function (ev) {
-      ev.preventDefault();
+      // Not cancelable once the browser has scrolled the bar.
+      if (ev.cancelable) { ev.preventDefault(); }
       release();
       if (!moved && !(hold && hold.fired())) { press(name, bytes); }
     });
