@@ -26,6 +26,7 @@ LABEL org.opencontainers.image.title="webterm" \
 
 COPY image/install-ttyd /usr/local/libexec/webterm/install-ttyd
 COPY image/webterm-entrypoint /usr/local/bin/webterm-entrypoint
+COPY image/webterm-freeze-home /usr/local/bin/webterm-freeze-home
 # Third-party license texts ship next to the binaries they cover. Fedora
 # packages carry their own under /usr/share/licenses already.
 COPY LICENSE /usr/share/licenses/webterm/LICENSE
@@ -47,6 +48,10 @@ if [ "$WEBTERM_SUDO" = true ]; then
 fi
 dnf clean all
 rm -rf /var/cache/dnf /var/cache/libdnf5
+# The home starts empty; its files live in the skeleton the entrypoint
+# copies in. A derived image that adds files under the home runs
+# webterm-freeze-home again (as root) at its end.
+webterm-freeze-home "$WEBTERM_USER"
 EOS
 
 USER ${WEBTERM_USER}

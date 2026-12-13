@@ -23,7 +23,7 @@ stop:
 
 # Unit tests, the chart render tests, and shellcheck.
 test:
-    shellcheck image/install-ttyd image/webterm-entrypoint
+    shellcheck image/install-ttyd image/webterm-entrypoint image/webterm-freeze-home
     cd e2e && python3 -m unittest -q test_webterm_e2e
     python3 -m unittest -q tests/chart_test.py
     helm lint deploy/helm/webterm

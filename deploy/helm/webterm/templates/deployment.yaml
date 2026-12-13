@@ -19,6 +19,12 @@ spec:
         {{- include "webterm.labels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.persistence.enabled }}
+      # A fresh volume is root-owned on many provisioners; fsGroup makes
+      # it writable for the image user (uid/gid 1000 by default).
+      securityContext:
+        fsGroup: {{ .Values.persistence.fsGroup | default 1000 }}
+      {{- end }}
       {{- with .Values.initContainers }}
       initContainers:
         {{- toYaml . | nindent 8 }}
@@ -52,6 +58,10 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            {{- if .Values.persistence.enabled }}
+            - name: home
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
             {{- if .Values.dotfiles.existingSecret }}
             - name: dotfiles
               mountPath: {{ .Values.dotfiles.mountPath }}
@@ -64,6 +74,11 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       volumes:
+        {{- if .Values.persistence.enabled }}
+        - name: home
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-home" (include "webterm.name" .)) }}
+        {{- end }}
         {{- if .Values.dotfiles.existingSecret }}
         # 0444: the entrypoint runs unprivileged and copies the key to a
         # private 0600 file before OpenSSH sees it.

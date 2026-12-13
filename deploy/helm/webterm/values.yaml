@@ -18,6 +18,22 @@ dotfiles:
   existingSecret: ""
   mountPath: /run/secrets/dotfiles
 
+# Keep the home directory across restarts and image upgrades. The image
+# copies its own home skeleton in on every start (newer files only), so
+# tools it ships stay current and everything else is kept. Set mountPath
+# to the image user's home (/home/<WEBTERM_USER>).
+persistence:
+  enabled: false
+  # Use an existing claim (e.g. a static PV); otherwise one is created.
+  existingClaim: ""
+  storageClassName: ""
+  size: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  mountPath: /home/term
+  # Group id the volume is made writable for (pod fsGroup).
+  fsGroup: 1000
+
 resources:
   requests:
     memory: 256Mi

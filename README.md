@@ -4,10 +4,10 @@
 
 A real shell on a backend server, in your browser. webterm packages
 [ttyd](https://github.com/tsl0922/ttyd) into a small, reproducible container
-image with an entrypoint that can clone your dotfiles and run a setup step
-on every start, a Helm chart to put it behind an ingress with basic auth,
-and an end-to-end checker that logs in and runs a command the way the
-browser does.
+image with an entrypoint that keeps your home directory on a persistent
+volume, keeps your dotfiles up to date and runs a setup step on every
+start. A Helm chart puts it behind an ingress with basic auth, and an
+end-to-end checker logs in and runs a command the way the browser does.
 
 <img src="assets/screenshot.png" alt="A fish shell running in webterm in the browser" />
 
@@ -25,7 +25,8 @@ passwordless sudo, ttyd's xterm.js client. It is regenerated with
 | Path | What |
 |------|------|
 | `image/Dockerfile` | Base image: Fedora (pinned by digest), ttyd (pinned release, sha256-checked), bash, fish, git, OpenSSH client, tmux, sudo, one unprivileged user. |
-| `image/webterm-entrypoint` | Optional dotfiles clone and setup command, then `exec ttyd`. Configured by environment variables. |
+| `image/webterm-entrypoint` | Home skeleton sync, optional dotfiles clone or fast-forward, setup command, then `exec ttyd`. Configured by environment variables. |
+| `image/webterm-freeze-home` | Moves an image's home into the skeleton at build time, so a persistent volume can be mounted on the home. |
 | `image/install-ttyd` | Downloads and verifies the pinned ttyd binary (x86_64, aarch64). |
 | `deploy/helm/webterm` | Helm chart: Deployment, Service, optional Ingress and Traefik basic auth. |
 | `e2e/webterm_e2e.py` | Standard-library-only end-to-end check: TLS, 401 without credentials, ttyd token, websocket session, prompt, command output. |
@@ -62,14 +63,28 @@ Runtime environment (read by `webterm-entrypoint`):
 | `WEBTERM_PORT` | `7681` | ttyd listen port. |
 | `WEBTERM_SHELL` | user's login shell | Program ttyd starts per session. |
 | `WEBTERM_TTYD_ARGS` | empty | Extra ttyd flags, e.g. `-t fontSize=17`. |
-| `WEBTERM_DOTFILES_URL` | unset | Git URL cloned fresh on every start. |
-| `WEBTERM_DOTFILES_DIR` | `$HOME/dotfiles` | Clone target. |
+| `WEBTERM_HOME_SKEL` | `/usr/local/share/webterm/home-skel` | Skeleton copied into `$HOME` on every start. |
+| `WEBTERM_DOTFILES_URL` | unset | Git URL of your dotfiles: cloned if missing, fast-forwarded if present. |
+| `WEBTERM_DOTFILES_DIR` | `$HOME/dotfiles` | Checkout path. |
 | `WEBTERM_GIT_KEY` | unset | SSH key for the clone (copied to a private 0600 file first). |
 | `WEBTERM_GIT_KNOWN_HOSTS` | unset | Required with a key; host keys are checked strictly. |
 | `WEBTERM_SETUP` | unset | Shell command run after the clone, before ttyd. |
 
 A failing clone or setup exits before ttyd starts, so a broken start is
-visible as a restarting pod rather than a half-configured shell.
+visible as a restarting pod rather than a half-configured shell. A
+dotfiles checkout that cannot fast-forward (local commits or edits) is
+left alone with a warning; webterm never discards work in your home.
+
+### Persistent home
+
+The image's home directory is empty; its files (shell config, tools a
+derived image put in `~/go/bin`, ...) live in a skeleton that
+`webterm-freeze-home` creates at build time. On every start the
+entrypoint copies the skeleton into `$HOME` with `cp -a -u`: a file is
+written only when the image's copy is newer. So you can mount a volume on
+the home: your files survive restarts and image upgrades, and tools the
+image ships are refreshed when the image is. Without a volume the
+container behaves as before, with a fresh home each start.
 
 ### Build your own on top
 
@@ -79,6 +94,11 @@ Add your tools in a derived image and keep the entrypoint:
 FROM localhost/webterm:dev
 USER root
 RUN dnf install -y golang helix && dnf clean all
+USER term
+RUN go install golang.org/x/tools/gopls@latest   # lands in ~/go/bin
+# Anything written under the home must go into the skeleton:
+USER root
+RUN webterm-freeze-home term
 USER term
 ENV WEBTERM_SETUP='~/dotfiles/install.sh'
 ```
@@ -98,6 +118,11 @@ helm install term deploy/helm/webterm \
   --set traefik.basicAuth.enabled=true \
   --set traefik.basicAuth.existingSecret=webterm-auth
 ```
+
+Add `--set persistence.enabled=true --set persistence.mountPath=/home/term`
+to keep the home on a PersistentVolumeClaim (`persistence.existingClaim`
+for one you manage yourself, e.g. a static PV). The chart's own claim has
+`helm.sh/resource-policy: keep`, so uninstalling does not delete the home.
 
 `htpasswd -nB you > htpasswd` makes the users file; Traefik reloads the
 Secret on change, so rotating the password needs no restart. See
@@ -121,7 +146,7 @@ printed.
 
 Ideas, not promises: a native Android client speaking ttyd's websocket
 protocol, session persistence (tmux attach by default), and OIDC instead
-of basic auth.
+of basic auth. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## License
 

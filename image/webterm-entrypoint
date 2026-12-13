@@ -8,8 +8,10 @@
 #   WEBTERM_SHELL          program ttyd runs per session (default: the
 #                          user's login shell from /etc/passwd).
 #   WEBTERM_TTYD_ARGS      extra ttyd arguments, word-split (default empty).
-#   WEBTERM_DOTFILES_URL   git URL cloned fresh on every start (optional).
-#   WEBTERM_DOTFILES_DIR   clone target (default $HOME/dotfiles).
+#   WEBTERM_HOME_SKEL      skeleton copied into $HOME on every start
+#                          (default /usr/local/share/webterm/home-skel).
+#   WEBTERM_DOTFILES_URL   git URL of a dotfiles repository (optional).
+#   WEBTERM_DOTFILES_DIR   checkout (default $HOME/dotfiles).
 #   WEBTERM_GIT_KEY        SSH private key for that clone (optional).
 #   WEBTERM_GIT_KNOWN_HOSTS known_hosts for that clone (required with a key).
 #   WEBTERM_SETUP          shell command run after the clone (optional).
@@ -20,6 +22,15 @@
 # -F /dev/null keeps a ~/.ssh/config written by an earlier setup run out of
 # the clone. Host keys are checked strictly: a missing known_hosts line
 # fails the start instead of trusting on first use.
+#
+# $HOME may be a persistent volume. The skeleton (the image's own home,
+# moved there by webterm-freeze-home) is copied in with cp -a -u: files the
+# image ships are refreshed when the image's copy is newer, and everything
+# else in the home survives restarts and image upgrades.
+#
+# Dotfiles: a missing checkout is cloned. An existing one (persistent home)
+# is fetched and fast-forwarded; if that is impossible (local commits or
+# edits), the start goes on with a warning rather than discarding work.
 #
 # A failing clone or setup command exits before ttyd starts, so the pod
 # restarts visibly instead of serving a half-configured shell.
@@ -40,32 +51,55 @@ git_ssh_command() {
         "$1" "$WEBTERM_GIT_KNOWN_HOSTS"
 }
 
-clone_dotfiles() {
-    dir=${WEBTERM_DOTFILES_DIR:-$HOME/dotfiles}
-    export GIT_TERMINAL_PROMPT=0
-    tmpkey=
-    if [ -n "${WEBTERM_GIT_KEY:-}" ]; then
-        [ -r "$WEBTERM_GIT_KEY" ] || die "cannot read WEBTERM_GIT_KEY $WEBTERM_GIT_KEY"
-        [ -r "${WEBTERM_GIT_KNOWN_HOSTS:-}" ] || die "WEBTERM_GIT_KEY needs a readable WEBTERM_GIT_KNOWN_HOSTS"
-        tmpkey=$(mktemp)
-        trap 'rm -f "$tmpkey"' EXIT
-        cp "$WEBTERM_GIT_KEY" "$tmpkey"
-        chmod 600 "$tmpkey"
-        GIT_SSH_COMMAND=$(git_ssh_command "$tmpkey")
-        export GIT_SSH_COMMAND
-    fi
-    mkdir -p "$(dirname "$dir")"
-    rm -rf "$dir"
-    git clone "$WEBTERM_DOTFILES_URL" "$dir"
-    if [ -n "$tmpkey" ]; then
-        rm -f "$tmpkey"
-        trap - EXIT
-        unset GIT_SSH_COMMAND
-    fi
+# use_git_key points git at a private copy of WEBTERM_GIT_KEY, if set.
+use_git_key() {
+    [ -n "${WEBTERM_GIT_KEY:-}" ] || return 0
+    [ -r "$WEBTERM_GIT_KEY" ] || die "cannot read WEBTERM_GIT_KEY $WEBTERM_GIT_KEY"
+    [ -r "${WEBTERM_GIT_KNOWN_HOSTS:-}" ] || die "WEBTERM_GIT_KEY needs a readable WEBTERM_GIT_KNOWN_HOSTS"
+    tmpkey=$(mktemp)
+    trap 'rm -f "$tmpkey"' EXIT
+    cp "$WEBTERM_GIT_KEY" "$tmpkey"
+    chmod 600 "$tmpkey"
+    GIT_SSH_COMMAND=$(git_ssh_command "$tmpkey")
+    export GIT_SSH_COMMAND
 }
 
+drop_git_key() {
+    [ -n "${tmpkey:-}" ] || return 0
+    rm -f "$tmpkey"
+    trap - EXIT
+    unset GIT_SSH_COMMAND
+}
+
+# update_dotfiles clones a missing checkout, or fast-forwards an existing
+# one. A checkout that cannot fast-forward is left alone with a warning.
+update_dotfiles() {
+    dir=${WEBTERM_DOTFILES_DIR:-$HOME/dotfiles}
+    export GIT_TERMINAL_PROMPT=0
+    use_git_key
+    if [ -d "$dir/.git" ]; then
+        if ! git -C "$dir" pull --ff-only --quiet; then
+            printf 'webterm: %s did not fast-forward; keeping it as it is\n' "$dir" >&2
+        fi
+    else
+        mkdir -p "$(dirname "$dir")"
+        rm -rf "$dir"
+        git clone "$WEBTERM_DOTFILES_URL" "$dir"
+    fi
+    drop_git_key
+}
+
+# sync_skeleton copies the image's home skeleton into $HOME (see above).
+sync_skeleton() {
+    skel=${WEBTERM_HOME_SKEL:-/usr/local/share/webterm/home-skel}
+    [ -d "$skel" ] || return 0
+    cp -a -u "$skel/." "$HOME/"
+}
+
+sync_skeleton
+
 if [ -n "${WEBTERM_DOTFILES_URL:-}" ]; then
-    clone_dotfiles
+    update_dotfiles
 fi
 
 if [ -n "${WEBTERM_SETUP:-}" ]; then

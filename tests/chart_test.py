@@ -53,6 +53,20 @@ class Chart(unittest.TestCase):
         self.assertEqual(env['WEBTERM_GIT_KEY'], '/run/secrets/dotfiles/key')
         self.assertEqual(pod['volumes'][0]['secret']['secretName'], 'df')
 
+    def test_persistent_home_creates_claim(self):
+        docs = render('persistence.enabled=true')
+        self.assertEqual(docs['PersistentVolumeClaim']['metadata']['name'], 'rel-home')
+        pod = docs['Deployment']['spec']['template']['spec']
+        self.assertEqual(pod['securityContext']['fsGroup'], 1000)
+        mounts = pod['containers'][0]['volumeMounts']
+        self.assertIn({'name': 'home', 'mountPath': '/home/term'}, mounts)
+
+    def test_persistent_home_existing_claim(self):
+        docs = render('persistence.enabled=true', 'persistence.existingClaim=mine')
+        self.assertNotIn('PersistentVolumeClaim', docs)
+        vols = docs['Deployment']['spec']['template']['spec']['volumes']
+        self.assertEqual(vols[0]['persistentVolumeClaim']['claimName'], 'mine')
+
 
 if __name__ == '__main__':
     unittest.main()

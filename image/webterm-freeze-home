@@ -1,0 +1,34 @@
+#!/bin/sh
+# webterm-freeze-home: move the image's home directory into the skeleton.
+#
+# Run as root at the end of an image build (base or derived). Everything
+# under /home/$1 is merged into /usr/local/share/webterm/home-skel and the
+# home is left empty, owned by the user. At start, webterm-entrypoint
+# copies the skeleton back into $HOME, so the same image works with an
+# ephemeral home and with a persistent volume mounted on it: files the
+# image ships (tools in ~/go/bin, shell config, ...) are refreshed from a
+# newer image, and everything else in a persistent home is kept.
+#
+# Usage: webterm-freeze-home USER
+set -eu
+
+user=${1:?usage: webterm-freeze-home USER}
+home=$(getent passwd "$user" | cut -d: -f6)
+skel=/usr/local/share/webterm/home-skel
+[ -n "$home" ] && [ -d "$home" ] || {
+    printf 'webterm-freeze-home: no home for %s\n' "$user" >&2
+    exit 1
+}
+
+mkdir -p "$skel"
+# The skeleton directory itself is owned by the user and mode 0750, so
+# that if cp -a copies the directory's own attributes onto $HOME (it skips
+# them with -u when $HOME is newer), they are still the user's.
+chown "$user:" "$skel"
+chmod 0750 "$skel"
+# -a keeps owners, modes, links and mtimes. The mtimes matter: the
+# entrypoint's cp -u copies a file only when the skeleton's is newer.
+cp -a "$home/." "$skel/"
+find "$home" -mindepth 1 -delete
+chown "$user:" "$home"
+chmod 0750 "$home"
