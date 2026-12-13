@@ -12,7 +12,9 @@ image and its own chart values elsewhere.
 - Pinned versions (base digest, ttyd release and sums) change together
   with their comments.
 - `just test` must pass (shellcheck, unit tests, chart render tests,
-  helm lint). `just run` + `just e2e-local` is the end-to-end check;
-  `just screenshot` regenerates the README screenshot.
+  helm lint). `just run` + `just e2e-local` is the end-to-end check, and
+  `just e2e-client` the browser check (headless Chrome) for anything
+  under `image/client/`; `just screenshot` regenerates the README
+  screenshot.
 - Functions stay short (about 30 lines; refactor past 50). Comments say
   why, and are updated with the code.

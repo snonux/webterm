@@ -64,7 +64,15 @@ class Chart(unittest.TestCase):
     def test_no_middleware_annotation_by_default(self):
         docs = render('ingress.enabled=true', 'ingress.hosts[0]=t.example.org')
         self.assertNotIn('Middleware', docs)
-        self.assertFalse(docs['Ingress']['metadata'].get('annotations'))
+        self.assertNotIn('annotations', docs['Ingress']['metadata'])
+
+    def test_own_annotations_are_kept_next_to_the_middlewares(self):
+        docs = render('ingress.enabled=true', 'ingress.hosts[0]=t.example.org',
+                      'ingress.annotations.mine=yes', 'traefik.compress.enabled=true')
+        notes = docs['Ingress']['metadata']['annotations']
+        self.assertEqual(notes['mine'], 'yes')
+        self.assertEqual(notes['traefik.ingress.kubernetes.io/router.middlewares'],
+                         'ns-rel-compress@kubernetescrd')
 
     def test_basic_auth_needs_secret(self):
         with self.assertRaises(subprocess.CalledProcessError):

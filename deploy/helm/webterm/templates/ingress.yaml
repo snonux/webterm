@@ -42,6 +42,7 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "webterm.labels" . | nindent 4 }}
+  {{- if or $middlewares .Values.ingress.annotations }}
   annotations:
     {{- if $middlewares }}
     # Authentication first: nothing is served, compressed or not, without it.
@@ -50,6 +51,7 @@ metadata:
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+  {{- end }}
 spec:
   {{- with .Values.ingress.className }}
   ingressClassName: {{ . }}

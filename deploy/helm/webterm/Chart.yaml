@@ -2,8 +2,8 @@ apiVersion: v2
 name: webterm
 description: A shell in the browser (ttyd), behind your ingress and basic auth
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.3.1
+appVersion: "0.3.1"
 home: https://github.com/snonux/webterm
 sources:
   - https://github.com/snonux/webterm

@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
+- Entrypoint: a directory at `WEBTERM_DOTFILES_DIR` that is not a git
+  checkout is no longer removed before cloning. With a persistent home
+  that could delete files; now the clone fails and the start stops.
+- Key bar: Home and End follow application cursor mode; Ctrl and Alt
+  apply to PgUp, PgDn, Home and End; a held arrow keeps its modifier
+  while it repeats; sliding a finger off a key no longer presses it.
+- e2e: the websocket reader keeps its place when a read times out in the
+  middle of a frame (it used to lose the frame header and misread the
+  rest of the session).
+- e2e: the DevTools client is its own module (`e2e/devtools.py`), starts
+  Chrome on a free port and removes its profile, so two runs can overlap.
+- Tests: the entrypoint is unit-tested with a stub ttyd
+  (`tests/entrypoint_test.py`); the browser check covers modifier keys,
+  hold-to-repeat and the visible-area height.
+- Helm chart: no empty `annotations:` on the Ingress.
 - README screenshot: `just screenshot` draws a browser window (tab,
   toolbar, address bar) around the terminal. The address bar shows a
   placeholder name.

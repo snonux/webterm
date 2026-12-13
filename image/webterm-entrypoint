@@ -36,6 +36,8 @@
 # Dotfiles: a missing checkout is cloned. An existing one (persistent home)
 # is fetched and fast-forwarded; if that is impossible (local commits or
 # edits), the start goes on with a warning rather than discarding work.
+# A directory that exists, is not a checkout and is not empty is never
+# removed: the clone fails and the start stops.
 #
 # A failing clone or setup command exits before ttyd starts, so the pod
 # restarts visibly instead of serving a half-configured shell.
@@ -77,7 +79,8 @@ drop_git_key() {
 }
 
 # update_dotfiles clones a missing checkout, or fast-forwards an existing
-# one. A checkout that cannot fast-forward is left alone with a warning.
+# one. A checkout that cannot fast-forward is left alone with a warning;
+# a non-empty directory without .git fails the clone and is left alone.
 update_dotfiles() {
     dir=${WEBTERM_DOTFILES_DIR:-$HOME/dotfiles}
     export GIT_TERMINAL_PROMPT=0
@@ -87,8 +90,12 @@ update_dotfiles() {
             printf 'webterm: %s did not fast-forward; keeping it as it is\n' "$dir" >&2
         fi
     else
+        # Never rm -rf here: in a persistent home the path may hold
+        # someone's files (a mistyped WEBTERM_DOTFILES_DIR, a directory
+        # that is not a checkout). git clone accepts an empty directory
+        # and refuses any other, which fails the start with the files
+        # untouched.
         mkdir -p "$(dirname "$dir")"
-        rm -rf "$dir"
         git clone "$WEBTERM_DOTFILES_URL" "$dir"
     fi
     drop_git_key

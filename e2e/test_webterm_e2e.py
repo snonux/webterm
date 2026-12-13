@@ -1,4 +1,5 @@
 """Unit tests for the protocol helpers in webterm_e2e.py (no network)."""
+import socket
 import unittest
 
 import webterm_e2e as e2e
@@ -14,6 +15,23 @@ class FakeSocket:
         out = bytes(self.data[:n])
         del self.data[:n]
         return out
+
+
+class StallingSocket(FakeSocket):
+    """Times out once after `first` bytes, like a frame split by a stall."""
+
+    def __init__(self, data, first):
+        super().__init__(data)
+        self.first, self.stalled = first, False
+
+    def recv(self, n):
+        if not self.stalled and self.first == 0:
+            self.stalled = True
+            raise socket.timeout()
+        if not self.stalled:
+            n = min(n, self.first)
+            self.first -= n
+        return super().recv(n)
 
 
 def server_frame(opcode, payload):
@@ -34,6 +52,16 @@ class Frames(unittest.TestCase):
     def test_unmasked_server_frame(self):
         sock = FakeSocket(server_frame(2, b'0hello'))
         self.assertEqual(e2e.read_frame(sock, bytearray()), (2, b'0hello'))
+
+    def test_timeout_inside_a_frame_keeps_the_stream_intact(self):
+        # The session reads with a 1s timeout. A frame whose payload
+        # arrives after it must still be read whole on the next call.
+        frames = server_frame(2, b'0hello') + server_frame(2, b'0world')
+        sock, buf = StallingSocket(frames, first=4), bytearray()
+        with self.assertRaises(socket.timeout):
+            e2e.read_frame(sock, buf)
+        self.assertEqual(e2e.read_frame(sock, buf), (2, b'0hello'))
+        self.assertEqual(e2e.read_frame(sock, buf), (2, b'0world'))
 
     def test_short_read_fails(self):
         with self.assertRaises(e2e.CheckFailed):

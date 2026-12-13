@@ -201,31 +201,60 @@ def encode_frame(opcode, payload, mask=None):
     return bytes(header) + masked
 
 
-def take(ss, buf, n):
-    """Pops n bytes from buf, reading from ss when it runs short."""
-    while len(buf) < n:
+def frame_layout(buf):
+    """(payload offset, payload length, masked) of the frame at buf[0].
+
+    None while the header itself is incomplete.
+    """
+    if len(buf) < 2:
+        return None
+    masked = bool(buf[1] & 0x80)
+    length, at = buf[1] & 0x7F, 2
+    if length == 126:
+        if len(buf) < 4:
+            return None
+        length, at = struct.unpack('!H', bytes(buf[2:4]))[0], 4
+    elif length == 127:
+        if len(buf) < 10:
+            return None
+        length, at = struct.unpack('!Q', bytes(buf[2:10]))[0], 10
+    return at + (4 if masked else 0), length, masked
+
+
+def parse_frame(buf):
+    """Splits one frame off the front of buf: (opcode, payload, size).
+
+    None when the frame is not complete yet. Nothing is consumed here, so
+    a caller that times out in the middle of a frame can simply try again.
+    """
+    layout = frame_layout(buf)
+    if layout is None or len(buf) < layout[0] + layout[1]:
+        return None
+    start, length, masked = layout
+    payload = bytes(buf[start:start + length])
+    if masked:
+        mask = buf[start - 4:start]
+        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return buf[0] & 0x0F, payload, start + length
+
+
+def read_frame(ss, buf):
+    """Reads one websocket frame; returns (opcode, payload).
+
+    Bytes stay in buf until the whole frame has arrived. A socket timeout
+    between two reads (the session polls with a short one) therefore
+    leaves the stream intact for the next call.
+    """
+    while True:
+        frame = parse_frame(buf)
+        if frame is not None:
+            opcode, payload, size = frame
+            del buf[:size]
+            return opcode, payload
         chunk = ss.recv(4096)
         if not chunk:
             raise CheckFailed('websocket closed')
         buf += chunk
-    out = bytes(buf[:n])
-    del buf[:n]
-    return out
-
-
-def read_frame(ss, buf):
-    """Reads one websocket frame; returns (opcode, payload)."""
-    first, second = take(ss, buf, 2)
-    length = second & 0x7F
-    if length == 126:
-        length = struct.unpack('!H', take(ss, buf, 2))[0]
-    elif length == 127:
-        length = struct.unpack('!Q', take(ss, buf, 8))[0]
-    if second & 0x80:
-        mask = take(ss, buf, 4)
-        raw = take(ss, buf, length)
-        return first & 0x0F, bytes(b ^ mask[i % 4] for i, b in enumerate(raw))
-    return first & 0x0F, take(ss, buf, length)
 
 
 def check_upgrade(host, head, key):

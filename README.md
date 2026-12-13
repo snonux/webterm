@@ -34,6 +34,7 @@ placeholder name (`term.f3s.foo.zone`), not where a real instance runs.
 | `deploy/helm/webterm` | Helm chart: Deployment, Service, optional Ingress and Traefik basic auth. |
 | `e2e/webterm_e2e.py` | Standard-library-only end-to-end check: TLS, 401 without credentials, ttyd token, websocket session, prompt, command output. |
 | `e2e/client_e2e.py` | Browser check in headless Chrome: phone emulation (layout, key bar, gestures) and a desktop window. |
+| `e2e/devtools.py` | The small Chrome DevTools client the browser check and the screenshot tool use. |
 | `tools/screenshot.py` | Regenerates `assets/screenshot.png`; `tools/browser-frame.html` is the window drawn around it. |
 
 ## Quick start
@@ -79,7 +80,9 @@ Runtime environment (read by `webterm-entrypoint`):
 A failing clone or setup exits before ttyd starts, so a broken start is
 visible as a restarting pod rather than a half-configured shell. A
 dotfiles checkout that cannot fast-forward (local commits or edits) is
-left alone with a warning; webterm never discards work in your home.
+left alone with a warning, and a directory at `WEBTERM_DOTFILES_DIR` that
+is not a checkout is never removed (the clone fails instead); webterm
+never discards work in your home.
 
 ### Phones, tablets and touch
 

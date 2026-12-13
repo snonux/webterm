@@ -17,16 +17,11 @@ put into the URL so Chrome logs in to a deployed instance. Needs google-chrome
 """
 import json
 import os
-import subprocess
-import sys
-import tempfile
 import time
 import unittest
 import urllib.parse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
-import screenshot  # noqa: E402  (the DevTools client lives there)
+import devtools
 
 URL = os.environ.get('WEBTERM_URL', 'http://127.0.0.1:17681/')
 PHONE = dict(width=390, height=844, deviceScaleFactor=3, mobile=True)
@@ -50,47 +45,17 @@ def page_url():
     return urllib.parse.urlunsplit(parts._replace(netloc=userinfo + '@' + parts.netloc))
 
 
-class CDP(screenshot.CDP):
-    """The DevTools client, accepting dialogs while it waits for a reply.
-
-    ttyd asks before leaving a page that was touched. Nobody can answer
-    that dialog in a headless browser, and Page.navigate would never return.
-    """
-
-    def call(self, method, **params):
-        self.next_id += 1
-        mine = self.next_id
-        self.send(mine, method, params)
-        while True:
-            _op, data = screenshot.e2e.read_frame(self.ss, self.buf)
-            reply = json.loads(data)
-            if reply.get('id') == mine:
-                return reply.get('result', {})
-            if reply.get('method') == 'Page.javascriptDialogOpening':
-                self.next_id += 1
-                self.send(self.next_id, 'Page.handleJavaScriptDialog', dict(accept=True))
-
-    def send(self, msg_id, method, params):
-        msg = {'id': msg_id, 'method': method, 'params': params}
-        self.ss.sendall(screenshot.e2e.encode_frame(1, json.dumps(msg).encode()))
-
-
 class Browser:
     """One headless Chrome on URL with the given device metrics."""
 
     def __init__(self, metrics):
-        profile = tempfile.mkdtemp(prefix='webterm-client-')
-        self.chrome = subprocess.Popen(
-            [os.environ.get('CHROME', 'google-chrome'), '--headless=new',
-             '--remote-debugging-port=%d' % screenshot.CDP_PORT,
-             '--user-data-dir=' + profile, '--hide-scrollbars', 'about:blank'],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.cdp = CDP(screenshot.page_ws_path())
-        self.cdp.call('Page.enable')  # dialog events
-        self.cdp.call('Emulation.setDeviceMetricsOverride', **metrics)
-        if metrics['mobile']:
-            self.cdp.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+        self.chrome = devtools.Chrome()
+        self.cdp = self.chrome.cdp
         try:
+            self.cdp.call('Page.enable')  # dialog events, see devtools.CDP
+            self.cdp.call('Emulation.setDeviceMetricsOverride', **metrics)
+            if metrics['mobile']:
+                self.cdp.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
             self.load()
         except BaseException:
             self.close()  # setUpClass failed: tearDownClass will not run
@@ -103,8 +68,7 @@ class Browser:
         self.js('term.focus()')  # headless Chrome does not focus the page itself
 
     def close(self):
-        self.chrome.terminate()
-        self.chrome.wait()
+        self.chrome.close()
 
     def js(self, expression):
         result = self.cdp.call('Runtime.evaluate', expression=expression, returnByValue=True)
@@ -131,15 +95,19 @@ class Browser:
         self.cdp.call('Input.dispatchTouchEvent', type=kind,
                       touchPoints=[dict(x=x, y=y, id=i) for i, (x, y) in enumerate(points)])
 
-    def tap_key(self, label):
-        """Taps the key bar button with this label."""
+    def key_box(self, label):
+        """Scrolls the key bar button with this label into view; its centre."""
         box = self.js(
             '(() => { const b = [...document.querySelectorAll("#webterm-keys button")]'
             '.find(b => b.textContent === %s); if (!b) return null;'
             'b.scrollIntoView({inline: "center"}); const r = b.getBoundingClientRect();'
             'return [r.x + r.width / 2, r.y + r.height / 2]; })()' % json.dumps(label))
         assert box, 'no key ' + label
-        self.touch('touchStart', [box])
+        return box
+
+    def tap_key(self, label):
+        """Taps the key bar button with this label."""
+        self.touch('touchStart', [self.key_box(label)])
         self.touch('touchEnd', [])
 
     def type(self, text):
@@ -195,6 +163,36 @@ class Phone(unittest.TestCase):
         b.type('c')
         b.wait(lambda: '^C' in b.screen(), 'Ctrl-C to end cat')
 
+    def hold_key(self, label, seconds):
+        """Keeps a finger on a key bar button for a while."""
+        box = self.b.key_box(label)
+        self.b.touch('touchStart', [box])
+        time.sleep(seconds)
+        self.b.touch('touchEnd', [])
+
+    def test_3_modified_and_held_keys(self):
+        b = self.b
+        b.type('echo started2; command cat -vt')
+        b.enter()
+        b.wait(lambda: 'started2' in b.screen().split('\n'), 'cat to start')
+        b.tap_key('alt')
+        b.type('x')              # ^[x
+        b.tap_key('ctrl')
+        b.tap_key('pgup')        # ^[[5;5~
+        b.tap_key('alt')
+        b.tap_key('home')        # ^[[1;3H
+        b.tap_key('end')         # ^[[F
+        self.hold_key('←', 1.0)  # at 400ms, then every 70ms; none on release
+        time.sleep(0.3)
+        b.enter()
+        want = '^[x^[[5;5~^[[1;3H^[[F'
+        b.wait(lambda: want in b.screen().replace('\n', ''), 'the modified keys')
+        lefts = b.screen().replace('\n', '').split(want, 1)[1].count('^[[D') // 2
+        self.assertGreaterEqual(lefts, 4)   # echo and cat each show them once
+        self.assertLessEqual(lefts, 12)
+        b.tap_key('ctrl')
+        b.type('c')
+
     def test_3_dragging_the_bar_scrolls_it_and_types_nothing(self):
         b = self.b
         before = b.screen()
@@ -220,6 +218,17 @@ class Phone(unittest.TestCase):
         b.js('document.documentElement.style.setProperty("--webterm-h", innerHeight + "px")')
         b.wait(lambda: b.js('term.rows') == rows, 'the rows to come back')
 
+    def test_4_viewport_height_is_followed(self):
+        b = self.b
+        rows = b.js('term.rows')
+        # A smaller visible area, as when an on-screen keyboard opens.
+        b.cdp.call('Emulation.setDeviceMetricsOverride', **dict(PHONE, height=500))
+        b.wait(lambda: b.js('document.documentElement.style.getPropertyValue("--webterm-h")')
+               == '500px', '--webterm-h to follow the viewport')
+        b.wait(lambda: b.js('term.rows') < rows, 'fewer rows')
+        b.cdp.call('Emulation.setDeviceMetricsOverride', **PHONE)
+        b.wait(lambda: b.js('term.rows') == rows, 'the rows to come back')
+
     def test_4_refits_without_a_window_resize(self):
         b = self.b
         rows = b.js('term.rows')
@@ -239,7 +248,9 @@ class Phone(unittest.TestCase):
         b = self.b
         b.type('seq 1 300')
         b.enter()
-        b.wait(lambda: '300' in b.screen(), 'seq')
+        # A line of its own: the echoed command also contains 300, and the
+        # history is only there once seq has printed.
+        b.wait(lambda: '300' in b.screen().split('\n'), 'seq')
         bottom = b.js('term.buffer.active.viewportY')
         def swiped_back():
             # Repeated: a swipe that lands while seq still prints is lost.

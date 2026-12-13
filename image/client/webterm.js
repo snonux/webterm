@@ -21,13 +21,16 @@
   var ESC = '\x1b';
   var FONT_KEY = 'webterm.fontSize';
   var FONT_MIN = 8, FONT_MAX = 40;
-  // label, bytes to send (or a name handled in press()), repeats while held.
+  // label, kind, value, repeats while held. Kinds: send (the bytes as they
+  // are), mod (one-shot Ctrl or Alt), cursor (final letter of a cursor
+  // key), tilde (number of a CSI ~ key), paste.
   var KEYS = [
-    ['esc', ESC], ['tab', '\t'], ['ctrl', 'ctrl'], ['alt', 'alt'],
-    ['←', 'D', true], ['↓', 'B', true], ['↑', 'A', true], ['→', 'C', true],
-    ['paste', 'paste'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~'],
-    ['pgup', ESC + '[5~', true], ['pgdn', ESC + '[6~', true],
-    ['home', ESC + '[H'], ['end', ESC + '[F']
+    ['esc', 'send', ESC], ['tab', 'send', '\t'], ['ctrl', 'mod'], ['alt', 'mod'],
+    ['←', 'cursor', 'D', true], ['↓', 'cursor', 'B', true],
+    ['↑', 'cursor', 'A', true], ['→', 'cursor', 'C', true],
+    ['paste', 'paste'], ['|', 'send', '|'], ['/', 'send', '/'], ['-', 'send', '-'],
+    ['~', 'send', '~'], ['pgup', 'tilde', '5', true], ['pgdn', 'tilde', '6', true],
+    ['home', 'cursor', 'H'], ['end', 'cursor', 'F']
   ];
   var armed = { ctrl: false, alt: false };
   var buttons = {};
@@ -108,12 +111,14 @@
     send(data) { super.send(rewriteInput(data)); }
   };
 
-  // arrow builds a cursor key: SS3 in application cursor mode, CSI
-  // otherwise, and the xterm modifier form (1;5 Ctrl, 1;3 Alt, 1;7 both).
-  function arrow(letter) {
+  // sequence builds what a cursor or tilde key sends. With Ctrl or Alt
+  // armed that is the xterm modifier form (parameter 5 Ctrl, 3 Alt, 7
+  // both); a plain cursor key is SS3 in application cursor mode, else CSI.
+  function sequence(kind, value) {
     var mod = (armed.ctrl ? 4 : 0) + (armed.alt ? 2 : 0);
-    if (mod) { return ESC + '[1;' + (mod + 1) + letter; }
-    return ESC + (term().modes.applicationCursorKeysMode ? 'O' : '[') + letter;
+    if (kind === 'tilde') { return ESC + '[' + value + (mod ? ';' + (mod + 1) : '') + '~'; }
+    if (mod) { return ESC + '[1;' + (mod + 1) + value; }
+    return ESC + (term().modes.applicationCursorKeysMode ? 'O' : '[') + value;
   }
 
   // Reading the clipboard needs HTTPS (or localhost), and not every
@@ -128,35 +133,42 @@
     }, function () { /* permission denied: nothing to paste */ });
   }
 
-  // press handles one key of the bar.
-  function press(name, bytes) {
-    if (!term()) { return; }
-    if (bytes === 'ctrl' || bytes === 'alt') {
-      armed[bytes] = !armed[bytes];
-      buttons[name].classList.toggle('webterm-armed', armed[bytes]);
-    } else if (bytes === 'paste') {
-      paste();
-    } else if (bytes.length === 1 && 'ABCD'.indexOf(bytes) >= 0) {
-      var seq = arrow(bytes);
-      disarm();
-      term().input(seq);
-    } else {
-      // A one-byte key goes through rewriteInput like typed input does.
-      term().input(bytes);
-      if (bytes.length > 1) { disarm(); }
+  // press handles one key of the bar. It returns the bytes it sent, so a
+  // held key can repeat exactly those (Ctrl stays applied while an arrow
+  // repeats, although the modifier itself is one-shot), or null.
+  function press(key) {
+    var name = key[0], kind = key[1], value = key[2];
+    if (!term()) { return null; }
+    if (kind === 'mod') {
+      armed[name] = !armed[name];
+      buttons[name].classList.toggle('webterm-armed', armed[name]);
+      return null;
     }
+    if (kind === 'paste') { paste(); return null; }
+    if (kind === 'send') {
+      // One byte: rewriteInput applies and disarms Ctrl/Alt, as for typing.
+      term().input(value);
+      return value;
+    }
+    var seq = sequence(kind, value);
+    disarm();
+    term().input(seq);
+    return seq;
   }
 
-  // holdRepeat presses a key again and again while it is held: after
-  // 400ms, then every 70ms. It returns {stop, fired}; fired() tells whether
-  // a repeat already happened, so the release must not press once more.
-  function holdRepeat(name, bytes) {
+  // holdRepeat repeats a held key: after 400ms, then every 70ms. sent is
+  // what the press on the way down already sent (mouse), or null when the
+  // key has not been pressed yet (touch presses on release). It returns
+  // {stop, fired}; fired() tells whether a repeat happened, so that a
+  // touch release does not press once more.
+  function holdRepeat(key, sent) {
     var fired = false;
     var interval = null;
     var timeout = setTimeout(function () {
       fired = true;
-      press(name, bytes);
-      interval = setInterval(function () { press(name, bytes); }, 70);
+      var seq = sent || press(key);
+      if (sent) { term().input(seq); }
+      interval = setInterval(function () { if (seq && term()) { term().input(seq); } }, 70);
     }, 400);
     return {
       stop: function () { clearTimeout(timeout); clearInterval(interval); },
@@ -165,44 +177,45 @@
   }
 
   // bindTouch: a key is pressed when the finger lifts without having
-  // moved, so a sideways drag scrolls the bar instead of typing. The lift
-  // is also the user gesture a clipboard read needs. preventDefault on
-  // touchend suppresses the emulated mouse events, so the focus (and with
-  // it the on-screen keyboard) stays on the terminal.
-  function bindTouch(button, name, bytes, repeats) {
-    var startX = 0, moved = false, hold = null;
+  // moved, so a drag scrolls the bar (or slides off the key) instead of
+  // typing. The lift is also the user gesture a clipboard read needs.
+  // preventDefault on touchend suppresses the emulated mouse events, so
+  // the focus (and with it the on-screen keyboard) stays on the terminal.
+  function bindTouch(button, key) {
+    var start = null, moved = false, hold = null;
     function release() {
       button.classList.remove('webterm-held');
       if (hold) { hold.stop(); }
     }
     button.addEventListener('touchstart', function (ev) {
-      startX = ev.touches[0].clientX;
+      start = { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
       moved = false;
       button.classList.add('webterm-held');
-      hold = repeats ? holdRepeat(name, bytes) : null;
+      hold = key[3] ? holdRepeat(key, null) : null;
     }, { passive: true });
     button.addEventListener('touchmove', function (ev) {
-      if (Math.abs(ev.touches[0].clientX - startX) > 8) { moved = true; release(); }
+      var dx = ev.touches[0].clientX - start.x, dy = ev.touches[0].clientY - start.y;
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 16) { moved = true; release(); }
     }, { passive: true });
     button.addEventListener('touchend', function (ev) {
       // Not cancelable once the browser has scrolled the bar.
       if (ev.cancelable) { ev.preventDefault(); }
       release();
-      if (!moved && !(hold && hold.fired())) { press(name, bytes); }
+      if (!moved && !(hold && hold.fired())) { press(key); }
     });
     button.addEventListener('touchcancel', release);
   }
 
   // bindMouse: a mouse presses on the way down, like a real key.
   // preventDefault keeps the focus on the terminal.
-  function bindMouse(button, name, bytes, repeats) {
+  function bindMouse(button, key) {
     var hold = null;
     function release() { if (hold) { hold.stop(); hold = null; } }
     button.addEventListener('mousedown', function (ev) {
       ev.preventDefault();
       release();
-      press(name, bytes);
-      hold = repeats ? holdRepeat(name, bytes) : null;
+      var sent = press(key);
+      hold = key[3] && sent ? holdRepeat(key, sent) : null;
     });
     button.addEventListener('mouseup', release);
     button.addEventListener('mouseleave', release);
@@ -218,8 +231,8 @@
       button.tabIndex = -1;
       button.textContent = key[0];
       buttons[key[0]] = button;
-      bindTouch(button, key[0], key[1], key[2]);
-      bindMouse(button, key[0], key[1], key[2]);
+      bindTouch(button, key);
+      bindMouse(button, key);
       bar.appendChild(button);
     });
     document.body.appendChild(bar);

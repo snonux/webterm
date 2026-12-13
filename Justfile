@@ -25,7 +25,7 @@ stop:
 test:
     shellcheck image/install-ttyd image/webterm-entrypoint image/webterm-freeze-home image/webterm-build-index
     cd e2e && python3 -m unittest -q test_webterm_e2e
-    python3 -m unittest -q tests/chart_test.py tests/build_index_test.py
+    python3 -m unittest -q tests/chart_test.py tests/build_index_test.py tests/entrypoint_test.py
     helm lint deploy/helm/webterm
 
 # End-to-end check against the local container (`just run` first).
