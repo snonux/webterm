@@ -12,10 +12,9 @@ swipe scrolling in a full-screen program, pinch font size.
     just e2e-client     # this file
 
 $WEBTERM_URL overrides the address; $WEBTERM_BASIC_AUTH (user:password) is
-sent as a basic-auth header for a deployed instance. Needs google-chrome
+put into the URL so Chrome logs in to a deployed instance. Needs google-chrome
 (or $CHROME).
 """
-import base64
 import json
 import os
 import subprocess
@@ -23,6 +22,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
@@ -31,6 +31,23 @@ import screenshot  # noqa: E402  (the DevTools client lives there)
 URL = os.environ.get('WEBTERM_URL', 'http://127.0.0.1:17681/')
 PHONE = dict(width=390, height=844, deviceScaleFactor=3, mobile=True)
 DESKTOP = dict(width=1280, height=800, deviceScaleFactor=1, mobile=False)
+
+
+def page_url():
+    """URL with $WEBTERM_BASIC_AUTH as its user:password part.
+
+    Chrome then answers the basic-auth challenge itself and keeps using
+    the credentials for the page's own requests, the websocket included.
+    An Authorization header set through DevTools is not sent on the
+    websocket handshake.
+    """
+    auth = os.environ.get('WEBTERM_BASIC_AUTH')
+    if not auth:
+        return URL
+    user, _, secret = auth.partition(':')
+    parts = urllib.parse.urlsplit(URL)
+    userinfo = '%s:%s' % (urllib.parse.quote(user, safe=''), urllib.parse.quote(secret, safe=''))
+    return urllib.parse.urlunsplit(parts._replace(netloc=userinfo + '@' + parts.netloc))
 
 
 class CDP(screenshot.CDP):
@@ -73,16 +90,15 @@ class Browser:
         self.cdp.call('Emulation.setDeviceMetricsOverride', **metrics)
         if metrics['mobile']:
             self.cdp.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
-        auth = os.environ.get('WEBTERM_BASIC_AUTH')
-        if auth:
-            header = 'Basic ' + base64.b64encode(auth.encode()).decode()
-            self.cdp.call('Network.enable')
-            self.cdp.call('Network.setExtraHTTPHeaders', headers={'Authorization': header})
-        self.load()
+        try:
+            self.load()
+        except BaseException:
+            self.close()  # setUpClass failed: tearDownClass will not run
+            raise
 
     def load(self):
         """(Re)loads the page and waits for a shell prompt."""
-        self.cdp.call('Page.navigate', url=URL)
+        self.cdp.call('Page.navigate', url=page_url())
         self.wait(lambda: self.js('!!window.term') and self.screen().strip(), 'a prompt')
         self.js('term.focus()')  # headless Chrome does not focus the page itself
 
@@ -158,10 +174,11 @@ class Phone(unittest.TestCase):
 
     def test_3_keys_send_what_they_say(self):
         b = self.b
-        b.type('cat -vt')  # -t: Tab shows as ^I
+        # command: not an alias or function called cat. -t: Tab shows as ^I.
+        b.type('echo started; command cat -vt')
         b.enter()
-        # cat is running once the cursor sits on an empty line of its own.
-        b.wait(lambda: b.js('term.buffer.active.cursorX') == 0, 'cat to start')
+        # A line of its own, not the echoed command: cat is running now.
+        b.wait(lambda: 'started' in b.screen().split('\n'), 'cat to start')
         b.tap_key('esc')
         b.tap_key('ctrl')
         self.assertTrue(b.js('document.querySelector(".webterm-armed") !== null'))
@@ -224,8 +241,11 @@ class Phone(unittest.TestCase):
         b.enter()
         b.wait(lambda: '300' in b.screen(), 'seq')
         bottom = b.js('term.buffer.active.viewportY')
-        self.swipe(range(200, 520, 20))  # finger down: back in history
-        b.wait(lambda: b.js('term.buffer.active.viewportY') < bottom, 'the scrollback to move')
+        def swiped_back():
+            # Repeated: a swipe that lands while seq still prints is lost.
+            self.swipe(range(200, 520, 20))  # finger down: back in history
+            return b.js('term.buffer.active.viewportY') < bottom
+        b.wait(swiped_back, 'the scrollback to move')
         b.js('term.scrollToBottom()')
 
     def test_5_swipe_scrolls_a_full_screen_program(self):
