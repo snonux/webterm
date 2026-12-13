@@ -17,7 +17,7 @@ spec:
 ---
 {{- end }}
 {{- if .Values.traefik.compress.enabled }}
-# ttyd serves the page (about 740 kB) uncompressed. Traefik leaves the
+# ttyd serves a page given with -I (about 740 kB) uncompressed. Traefik leaves the
 # websocket alone: an upgraded connection is never compressed.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware

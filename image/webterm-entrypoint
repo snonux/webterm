@@ -117,6 +117,8 @@ cd "$HOME"
 # ${VAR-default}: an empty WEBTERM_INDEX means ttyd's built-in page. A
 # missing file is fatal: ttyd would otherwise serve 404 for every request.
 index=${WEBTERM_INDEX-/usr/local/share/webterm/index.html}
+# Container arguments are not ttyd flags (WEBTERM_TTYD_ARGS is): drop them.
+set --
 if [ -n "$index" ]; then
     [ -r "$index" ] || die "cannot read WEBTERM_INDEX $index"
     set -- -I "$index"

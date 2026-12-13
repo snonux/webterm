@@ -18,6 +18,9 @@
      configured theme), so there is no white flash or white edge. */
   html { position: fixed; top: 0; left: 0; right: 0; height: var(--webterm-h, 100%);
          background: #2b2b2b; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  /* min-height:0 undoes ttyd's min-height:100%, which would keep the page
+     at full height however small --webterm-h is. */
+  html, body { min-height: 0; }
   body { display: flex; flex-direction: column; background: inherit;
          -webkit-tap-highlight-color: transparent;
          padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);

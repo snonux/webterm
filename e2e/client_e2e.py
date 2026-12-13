@@ -178,6 +178,31 @@ class Phone(unittest.TestCase):
         b.type('c')
         b.wait(lambda: '^C' in b.screen(), 'Ctrl-C to end cat')
 
+    def test_3_dragging_the_bar_scrolls_it_and_types_nothing(self):
+        b = self.b
+        before = b.screen()
+        y = b.js('document.getElementById("webterm-keys").getBoundingClientRect().top + 20')
+        b.js('document.getElementById("webterm-keys").scrollLeft = 0')
+        b.touch('touchStart', [(300, y)])
+        for x in range(280, 60, -20):
+            b.touch('touchMove', [(x, y)])
+        b.touch('touchEnd', [])
+        b.wait(lambda: b.js('document.getElementById("webterm-keys").scrollLeft') > 50,
+               'the bar to scroll')
+        time.sleep(0.6)  # longer than the hold-to-repeat delay
+        self.assertEqual(b.screen(), before)
+
+    def test_4_page_height_follows_the_visible_area(self):
+        b = self.b
+        rows = b.js('term.rows')
+        # What webterm.js does when an on-screen keyboard leaves 500px.
+        b.js('document.documentElement.style.setProperty("--webterm-h", "500px")')
+        b.wait(lambda: b.js('term.rows') < rows, 'fewer rows above the keyboard')
+        bottom = b.js('document.getElementById("webterm-keys").getBoundingClientRect().bottom')
+        self.assertLessEqual(bottom, 500.5)
+        b.js('document.documentElement.style.setProperty("--webterm-h", innerHeight + "px")')
+        b.wait(lambda: b.js('term.rows') == rows, 'the rows to come back')
+
     def test_4_refits_without_a_window_resize(self):
         b = self.b
         rows = b.js('term.rows')

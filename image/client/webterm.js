@@ -6,7 +6,8 @@
 //   (iOS does not resize the layout), and a refit whenever the terminal's
 //   box changes size, not only on a window resize;
 // - on touch devices a key bar (Esc, Tab, one-shot Ctrl and Alt, arrows
-//   with hold-to-repeat, paste, common shell characters);
+//   with hold-to-repeat, paste, common shell characters); a key fires
+//   when the finger lifts, so the bar can be dragged sideways;
 // - swipe to scroll in full-screen programs (tmux, less, vim) by handing
 //   xterm.js wheel events; plain scrollback already follows touch;
 // - pinch to change the font size, remembered per browser.
@@ -70,8 +71,14 @@
 
   // ttyd overwrites the font size with the server's preferences on every
   // connect; the remembered pinch size is put back right after.
+  // Storage can be blocked (private mode, site settings): then the size
+  // is simply not remembered.
+  function storedFontSize() {
+    try { return parseInt(localStorage.getItem(FONT_KEY), 10); } catch (e) { return NaN; }
+  }
+
   function restoreFontSize() {
-    var size = parseInt(localStorage.getItem(FONT_KEY), 10);
+    var size = storedFontSize();
     if (term() && size >= FONT_MIN && size <= FONT_MAX && term().options.fontSize !== size) {
       term().options.fontSize = size;
       term().fit();
@@ -92,7 +99,8 @@
     constructor(url, protocols) {
       super(url, protocols);
       this.addEventListener('message', function (ev) {
-        var first = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data, 0, 1)[0] : 0;
+        var binary = ev.data instanceof ArrayBuffer && ev.data.byteLength > 0;
+        var first = binary ? new Uint8Array(ev.data, 0, 1)[0] : 0;
         // Deferred: ttyd's own handler applies the preferences first.
         if (first === 0x32) { setTimeout(function () { restoreFontSize(); followTheme(); }, 0); }
       });
@@ -139,31 +147,64 @@
     }
   }
 
-  // bindKey wires one button. preventDefault on touchstart/mousedown keeps
-  // the focus (and with it the on-screen keyboard) on the terminal.
-  function bindKey(button, name, bytes, repeats) {
-    var timer = null;
-    function stop() {
-      clearTimeout(timer);
-      clearInterval(timer);
-      timer = null;
-      button.classList.remove('webterm-held');
-    }
-    function start(ev) {
-      ev.preventDefault();
-      stop();
-      button.classList.add('webterm-held');
+  // holdRepeat presses a key again and again while it is held: after
+  // 400ms, then every 70ms. It returns {stop, fired}; fired() tells whether
+  // a repeat already happened, so the release must not press once more.
+  function holdRepeat(name, bytes) {
+    var fired = false;
+    var interval = null;
+    var timeout = setTimeout(function () {
+      fired = true;
       press(name, bytes);
-      if (!repeats) { return; }
-      timer = setTimeout(function () {
-        timer = setInterval(function () { press(name, bytes); }, 70);
-      }, 400);
+      interval = setInterval(function () { press(name, bytes); }, 70);
+    }, 400);
+    return {
+      stop: function () { clearTimeout(timeout); clearInterval(interval); },
+      fired: function () { return fired; }
+    };
+  }
+
+  // bindTouch: a key is pressed when the finger lifts without having
+  // moved, so a sideways drag scrolls the bar instead of typing. The lift
+  // is also the user gesture a clipboard read needs. preventDefault on
+  // touchend suppresses the emulated mouse events, so the focus (and with
+  // it the on-screen keyboard) stays on the terminal.
+  function bindTouch(button, name, bytes, repeats) {
+    var startX = 0, moved = false, hold = null;
+    function release() {
+      button.classList.remove('webterm-held');
+      if (hold) { hold.stop(); }
     }
-    button.addEventListener('touchstart', start, { passive: false });
-    button.addEventListener('mousedown', start);
-    ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (type) {
-      button.addEventListener(type, stop);
+    button.addEventListener('touchstart', function (ev) {
+      startX = ev.touches[0].clientX;
+      moved = false;
+      button.classList.add('webterm-held');
+      hold = repeats ? holdRepeat(name, bytes) : null;
+    }, { passive: true });
+    button.addEventListener('touchmove', function (ev) {
+      if (Math.abs(ev.touches[0].clientX - startX) > 8) { moved = true; release(); }
+    }, { passive: true });
+    button.addEventListener('touchend', function (ev) {
+      ev.preventDefault();
+      release();
+      if (!moved && !(hold && hold.fired())) { press(name, bytes); }
     });
+    button.addEventListener('touchcancel', release);
+  }
+
+  // bindMouse: a mouse presses on the way down, like a real key.
+  // preventDefault keeps the focus on the terminal.
+  function bindMouse(button, name, bytes, repeats) {
+    var hold = null;
+    function release() { if (hold) { hold.stop(); hold = null; } }
+    button.addEventListener('mousedown', function (ev) {
+      ev.preventDefault();
+      release();
+      press(name, bytes);
+      hold = repeats ? holdRepeat(name, bytes) : null;
+    });
+    button.addEventListener('mouseup', release);
+    button.addEventListener('mouseleave', release);
   }
 
   function buildKeyBar() {
@@ -176,7 +217,8 @@
       button.tabIndex = -1;
       button.textContent = key[0];
       buttons[key[0]] = button;
-      bindKey(button, key[0], key[1], key[2]);
+      bindTouch(button, key[0], key[1], key[2]);
+      bindMouse(button, key[0], key[1], key[2]);
       bar.appendChild(button);
     });
     document.body.appendChild(bar);
@@ -184,12 +226,15 @@
 
   // The page is as high as the visible area: with the keyboard open that
   // is less than the layout viewport on iOS. The page itself must not be
-  // scrolled up behind the keyboard either.
+  // scrolled up behind the keyboard either. A zoomed-in desktop page also
+  // has a smaller visual viewport; times its scale that is the full
+  // height again, so zooming does not resize the terminal.
   function followViewport() {
     var vv = window.visualViewport;
     if (!vv) { return; }
     function apply() {
-      document.documentElement.style.setProperty('--webterm-h', vv.height + 'px');
+      var height = Math.round(vv.height * vv.scale);
+      document.documentElement.style.setProperty('--webterm-h', height + 'px');
       window.scrollTo(0, 0);
     }
     vv.addEventListener('resize', apply);
@@ -212,7 +257,7 @@
     if (size === term().options.fontSize) { return; }
     term().options.fontSize = size;
     term().fit();
-    localStorage.setItem(FONT_KEY, String(size));
+    try { localStorage.setItem(FONT_KEY, String(size)); } catch (e) { /* not remembered */ }
   }
 
   function distance(touches) {

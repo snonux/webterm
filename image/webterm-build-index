@@ -21,19 +21,23 @@ die() {
     exit 1
 }
 
+# cleanup runs on every exit: no stray ttyd, no temp directory left.
+cleanup() {
+    [ -z "${pid:-}" ] || kill "$pid" 2>/dev/null || true
+    [ -z "${tmp:-}" ] || rm -rf "$tmp"
+}
+trap cleanup EXIT
+
 # fetch_page starts ttyd on loopback and saves its page to $1.
 fetch_page() {
     ttyd -i 127.0.0.1 -p "$port" true >/dev/null 2>&1 &
     pid=$!
-    trap 'kill "$pid" 2>/dev/null || true' EXIT
     tries=0
     until curl -fsS --compressed -o "$1" "http://127.0.0.1:$port/" 2>/dev/null; do
         tries=$((tries + 1))
         [ "$tries" -lt 50 ] || die "ttyd did not serve its page"
         sleep 0.2
     done
-    kill "$pid" 2>/dev/null || true
-    trap - EXIT
 }
 
 # inject prints page $1 with the additions inserted before its first
@@ -58,4 +62,3 @@ page=${WEBTERM_TTYD_PAGE:-$tmp/ttyd.html}
 inject "$page" > "$tmp/index.html" || die "no </head> in ttyd's page"
 grep -q 'webterm-keys' "$tmp/index.html" || die "additions missing from the page"
 install -D -m 0644 "$tmp/index.html" "$out"
-rm -rf "$tmp"

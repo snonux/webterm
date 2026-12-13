@@ -62,9 +62,9 @@ traefik:
   basicAuth:
     enabled: false
     existingSecret: ""
-  # Gzip the page with a Traefik compress Middleware. ttyd sends its
-  # roughly 740 kB page uncompressed, which a phone on a mobile network
-  # notices on every load.
+  # Gzip the page with a Traefik compress Middleware. Recommended: ttyd
+  # sends a page given with -I (webterm's, about 740 kB) uncompressed,
+  # where its built-in page went out gzipped at about 190 kB.
   compress:
     enabled: false
 
