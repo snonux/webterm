@@ -1,0 +1,61 @@
+#!/bin/sh
+# webterm-build-index: build the page ttyd serves (ttyd -I).
+#
+# ttyd's client is one self-contained HTML page compiled into the binary.
+# It has no viewport meta and no touch support, so a phone cannot use it.
+# This script takes that page from the installed ttyd (so it always
+# matches the pinned release), and inserts the webterm additions
+# (client/head.html and client/webterm.js) before </head>. That is ahead
+# of ttyd's own script, which webterm.js relies on.
+#
+# usage: webterm-build-index [client-dir [output]]
+# A derived image can run it again with its own client directory.
+set -eu
+
+client=${1:-/usr/local/share/webterm/client}
+out=${2:-/usr/local/share/webterm/index.html}
+port=${WEBTERM_BUILD_PORT:-17690}
+
+die() {
+    printf 'webterm-build-index: %s\n' "$*" >&2
+    exit 1
+}
+
+# fetch_page starts ttyd on loopback and saves its page to $1.
+fetch_page() {
+    ttyd -i 127.0.0.1 -p "$port" true >/dev/null 2>&1 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    tries=0
+    until curl -fsS --compressed -o "$1" "http://127.0.0.1:$port/" 2>/dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 50 ] || die "ttyd did not serve its page"
+        sleep 0.2
+    done
+    kill "$pid" 2>/dev/null || true
+    trap - EXIT
+}
+
+# inject prints page $1 with the additions inserted before its first
+# </head>. The page is binary-ish (one very long line, control bytes in
+# its script), so it is cut by byte offset instead of edited as text.
+inject() {
+    at=$(LC_ALL=C grep -abo '</head>' "$1" | head -n 1 | cut -d: -f1)
+    [ -n "$at" ] || return 1
+    head -c "$at" "$1"
+    cat "$client/head.html"
+    printf '<script>\n'
+    cat "$client/webterm.js"
+    printf '</script>\n'
+    tail -c "+$((at + 1))" "$1"
+}
+
+[ -r "$client/head.html" ] || die "missing $client/head.html"
+[ -r "$client/webterm.js" ] || die "missing $client/webterm.js"
+tmp=$(mktemp -d)
+page=${WEBTERM_TTYD_PAGE:-$tmp/ttyd.html}
+[ -n "${WEBTERM_TTYD_PAGE:-}" ] || fetch_page "$page"
+inject "$page" > "$tmp/index.html" || die "no </head> in ttyd's page"
+grep -q 'webterm-keys' "$tmp/index.html" || die "additions missing from the page"
+install -D -m 0644 "$tmp/index.html" "$out"
+rm -rf "$tmp"

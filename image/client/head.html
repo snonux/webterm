@@ -1,0 +1,42 @@
+<!-- webterm client additions, inserted before </head> of ttyd's own page
+     by webterm-build-index. ttyd's page has no viewport meta, so a phone
+     lays it out 980px wide and the text is unreadably small.
+     viewport-fit=cover plus the safe-area padding below uses the whole
+     screen of a notched phone. interactive-widget=resizes-content makes
+     Chrome on Android shrink the layout when the keyboard opens; iOS
+     ignores it, so webterm.js sizes the page from visualViewport instead.
+     maximum-scale=1 stops iOS zooming into the focused input; pinch is
+     handled by webterm.js as a font-size change. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2b2b2b">
+<meta name="color-scheme" content="dark">
+<style>
+  /* The page never scrolls or bounces: the terminal owns every gesture.
+     #2b2b2b is ttyd's default terminal background (webterm.js follows a
+     configured theme), so there is no white flash or white edge. */
+  html { position: fixed; top: 0; left: 0; right: 0; height: var(--webterm-h, 100%);
+         background: #2b2b2b; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  body { display: flex; flex-direction: column; background: inherit;
+         -webkit-tap-highlight-color: transparent;
+         padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+         box-sizing: border-box; }
+  /* ttyd gives the container height:100%; with the key bar below it the
+     container takes what is left instead. margin:0 replaces ttyd's auto
+     margins, which would shrink a flex item to its content width. */
+  #terminal-container { flex: 1 1 0; min-height: 0; height: auto; margin: 0; touch-action: none; }
+  #webterm-keys { display: none; flex: none; overflow-x: auto; white-space: nowrap;
+                  background: #1f1f1f; border-top: 1px solid #3c3c3c;
+                  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+                  scrollbar-width: none; user-select: none; -webkit-user-select: none;
+                  touch-action: pan-x; }
+  #webterm-keys::-webkit-scrollbar { display: none; }
+  body.webterm-touch #webterm-keys { display: block; }
+  #webterm-keys button { font: 15px ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+                         min-width: 44px; height: 38px; margin: 0 2px; padding: 0 10px;
+                         color: #d2d2d2; background: #3a3a3a; border: 0; border-radius: 6px;
+                         touch-action: manipulation; }
+  #webterm-keys button:active, #webterm-keys button.webterm-held { background: #5a5a5a; }
+  #webterm-keys button.webterm-armed { background: #427ab3; color: #fff; }
+</style>

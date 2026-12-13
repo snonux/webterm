@@ -28,8 +28,10 @@ passwordless sudo, ttyd's xterm.js client. It is regenerated with
 | `image/webterm-entrypoint` | Home skeleton sync, optional dotfiles clone or fast-forward, setup command, then `exec ttyd`. Configured by environment variables. |
 | `image/webterm-freeze-home` | Moves an image's home into the skeleton at build time, so a persistent volume can be mounted on the home. |
 | `image/install-ttyd` | Downloads and verifies the pinned ttyd binary (x86_64, aarch64). |
+| `image/client/`, `image/webterm-build-index` | Additions to ttyd's page for phones and touch (viewport, key bar, keyboard-aware sizing, gestures), and the build step that inserts them. |
 | `deploy/helm/webterm` | Helm chart: Deployment, Service, optional Ingress and Traefik basic auth. |
 | `e2e/webterm_e2e.py` | Standard-library-only end-to-end check: TLS, 401 without credentials, ttyd token, websocket session, prompt, command output. |
+| `e2e/client_e2e.py` | Browser check in headless Chrome: phone emulation (layout, key bar, gestures) and a desktop window. |
 | `tools/screenshot.py` | Regenerates `assets/screenshot.png`. |
 
 ## Quick start
@@ -38,6 +40,7 @@ passwordless sudo, ttyd's xterm.js client. It is regenerated with
 just build        # podman build -f image/Dockerfile -t localhost/webterm:dev .
 just run          # http://127.0.0.1:17681/ (no auth: loopback only)
 just e2e-local    # log in through the websocket and run a command
+just e2e-client   # load the page in headless Chrome: phone and desktop
 just test         # unit tests, chart render tests, shellcheck, helm lint
 ```
 
@@ -63,6 +66,7 @@ Runtime environment (read by `webterm-entrypoint`):
 | `WEBTERM_PORT` | `7681` | ttyd listen port. |
 | `WEBTERM_SHELL` | user's login shell | Program ttyd starts per session. |
 | `WEBTERM_TTYD_ARGS` | empty | Extra ttyd flags, e.g. `-t fontSize=17`. |
+| `WEBTERM_INDEX` | `/usr/local/share/webterm/index.html` | Page ttyd serves: ttyd's own plus the additions below. Empty: ttyd's page unchanged. |
 | `WEBTERM_HOME_SKEL` | `/usr/local/share/webterm/home-skel` | Skeleton copied into `$HOME` on every start. |
 | `WEBTERM_DOTFILES_URL` | unset | Git URL of your dotfiles: cloned if missing, fast-forwarded if present. |
 | `WEBTERM_DOTFILES_DIR` | `$HOME/dotfiles` | Checkout path. |
@@ -74,6 +78,33 @@ A failing clone or setup exits before ttyd starts, so a broken start is
 visible as a restarting pod rather than a half-configured shell. A
 dotfiles checkout that cannot fast-forward (local commits or edits) is
 left alone with a warning; webterm never discards work in your home.
+
+### Phones, tablets and touch
+
+ttyd's page is built for a desktop browser. The image serves that page
+with a few additions (`image/client/`, inserted by `webterm-build-index`
+at build time, so they always sit on the pinned ttyd's own client):
+
+- A viewport, so a phone shows the terminal at a readable size and uses
+  the whole screen, including around a notch.
+- The page is as high as the visible area. When the on-screen keyboard
+  opens, the terminal shrinks and the prompt stays above it.
+- On touch devices a key bar: `esc`, `tab`, `ctrl`, `alt`, arrows (hold
+  to repeat), `paste`, `|`, `/`, `-`, `~`, `pgup`, `pgdn`, `home`, `end`.
+  `ctrl` and `alt` are one-shot: tap `ctrl`, then `c` on the keyboard.
+  The bar scrolls sideways.
+- Swipe scrolls: scrollback at the prompt, and the program itself in
+  tmux, less or vim. Pinch changes the font size; the browser remembers
+  it.
+
+A desktop browser sees the same terminal as before, without the bar.
+Copying text out of the terminal on a phone is not solved: select with a
+mouse, or use your shell's or tmux's copy mode. Add the page to the home
+screen for a full-screen terminal without browser bars.
+
+A phone that locks or switches apps drops the connection; ttyd reconnects
+on return and starts a new shell. Run `tmux new -A -s main` (or make it
+`WEBTERM_SHELL`) if a session should survive that.
 
 ### Persistent home
 
@@ -123,6 +154,8 @@ Add `--set persistence.enabled=true --set persistence.mountPath=/home/term`
 to keep the home on a PersistentVolumeClaim (`persistence.existingClaim`
 for one you manage yourself, e.g. a static PV). The chart's own claim has
 `helm.sh/resource-policy: keep`, so uninstalling does not delete the home.
+`--set traefik.compress.enabled=true` gzips the page (about 740 kB
+otherwise), which matters on a mobile network.
 
 `htpasswd -nB you > htpasswd` makes the users file; Traefik reloads the
 Secret on change, so rotating the password needs no restart. See
@@ -141,6 +174,11 @@ python3 e2e/webterm_e2e.py https://term.example.org --user you \
 `--connect ADDR` bypasses DNS, `--prompt REGEX` matches your prompt's last
 line, and `--expect` may be given several times. The password is never
 printed.
+
+`e2e/client_e2e.py` loads the page in headless Chrome instead (phone
+emulation and a desktop window). `WEBTERM_URL` points it at a deployed
+instance, `WEBTERM_BASIC_AUTH=user:password` logs it in. It types into
+the shell (`cat`, `less`), so the prompt should be idle.
 
 ## Roadmap
 

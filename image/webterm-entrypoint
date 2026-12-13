@@ -8,6 +8,11 @@
 #   WEBTERM_SHELL          program ttyd runs per session (default: the
 #                          user's login shell from /etc/passwd).
 #   WEBTERM_TTYD_ARGS      extra ttyd arguments, word-split (default empty).
+#   WEBTERM_INDEX         page ttyd serves (default
+#                          /usr/local/share/webterm/index.html, built by
+#                          webterm-build-index: ttyd's page plus the
+#                          phone and touch additions). Empty: ttyd's own
+#                          built-in page.
 #   WEBTERM_HOME_SKEL      skeleton copied into $HOME on every start
 #                          (default /usr/local/share/webterm/home-skel).
 #   WEBTERM_DOTFILES_URL   git URL of a dotfiles repository (optional).
@@ -109,6 +114,13 @@ fi
 shell=${WEBTERM_SHELL:-$(getent passwd "$(id -un)" | cut -d: -f7)}
 [ -n "$shell" ] || die "no shell: set WEBTERM_SHELL"
 cd "$HOME"
+# ${VAR-default}: an empty WEBTERM_INDEX means ttyd's built-in page. A
+# missing file is fatal: ttyd would otherwise serve 404 for every request.
+index=${WEBTERM_INDEX-/usr/local/share/webterm/index.html}
+if [ -n "$index" ]; then
+    [ -r "$index" ] || die "cannot read WEBTERM_INDEX $index"
+    set -- -I "$index"
+fi
 # WEBTERM_TTYD_ARGS is word-split on purpose: it carries several flags.
 # shellcheck disable=SC2086
-exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" ${WEBTERM_TTYD_ARGS:-} "$shell"
+exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" "$@" ${WEBTERM_TTYD_ARGS:-} "$shell"

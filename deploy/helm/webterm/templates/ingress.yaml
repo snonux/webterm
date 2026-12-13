@@ -16,6 +16,26 @@ spec:
     secret: {{ .Values.traefik.basicAuth.existingSecret }}
 ---
 {{- end }}
+{{- if .Values.traefik.compress.enabled }}
+# ttyd serves the page (about 740 kB) uncompressed. Traefik leaves the
+# websocket alone: an upgraded connection is never compressed.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $name }}-compress
+  labels:
+    {{- include "webterm.labels" . | nindent 4 }}
+spec:
+  compress: {}
+---
+{{- end }}
+{{- $middlewares := list }}
+{{- if .Values.traefik.basicAuth.enabled }}
+{{- $middlewares = append $middlewares (printf "%s-%s-basic-auth@kubernetescrd" .Release.Namespace $name) }}
+{{- end }}
+{{- if .Values.traefik.compress.enabled }}
+{{- $middlewares = append $middlewares (printf "%s-%s-compress@kubernetescrd" .Release.Namespace $name) }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -23,8 +43,9 @@ metadata:
   labels:
     {{- include "webterm.labels" . | nindent 4 }}
   annotations:
-    {{- if .Values.traefik.basicAuth.enabled }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s-basic-auth@kubernetescrd" .Release.Namespace $name }}
+    {{- if $middlewares }}
+    # Authentication first: nothing is served, compressed or not, without it.
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," $middlewares }}
     {{- end }}
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}

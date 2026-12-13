@@ -27,6 +27,10 @@ LABEL org.opencontainers.image.title="webterm" \
 COPY image/install-ttyd /usr/local/libexec/webterm/install-ttyd
 COPY image/webterm-entrypoint /usr/local/bin/webterm-entrypoint
 COPY image/webterm-freeze-home /usr/local/bin/webterm-freeze-home
+# The additions to ttyd's page (viewport, touch key bar, keyboard-aware
+# sizing) and the script that builds the served page from them.
+COPY image/webterm-build-index /usr/local/bin/webterm-build-index
+COPY image/client/ /usr/local/share/webterm/client/
 # Third-party license texts ship next to the binaries they cover. Fedora
 # packages carry their own under /usr/share/licenses already.
 COPY LICENSE /usr/share/licenses/webterm/LICENSE
@@ -37,6 +41,9 @@ RUN <<'EOS'
 set -eu
 dnf install -y bash fish git openssh-clients sudo tmux curl less ncurses procps-ng hostname util-linux
 /usr/local/libexec/webterm/install-ttyd
+# ttyd's own page plus client/: /usr/local/share/webterm/index.html, which
+# the entrypoint serves with ttyd -I.
+webterm-build-index
 useradd --create-home --uid "$WEBTERM_UID" --shell "$WEBTERM_LOGIN_SHELL" "$WEBTERM_USER"
 if [ "$WEBTERM_SUDO" = true ]; then
     # 0440 root:root, checked by visudo: sudo ignores a drop-in that is

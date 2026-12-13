@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- Phones and tablets: ttyd's page gets a viewport (it was laid out 980px
+  wide, with unreadable text), follows the on-screen keyboard so the
+  prompt stays visible, and uses the whole screen of a notched phone.
+- Touch key bar: Esc, Tab, one-shot Ctrl and Alt (they also apply to the
+  next key typed on the on-screen keyboard), arrows with hold-to-repeat,
+  paste, PgUp/PgDn, Home/End and common shell characters.
+- Touch gestures: swipe scrolls full-screen programs (tmux, less, vim);
+  pinch changes the font size, remembered per browser.
+- The terminal refits whenever its box changes, not only on a window
+  resize, and the page background matches the terminal (no white flash).
+- `webterm-build-index` builds the served page from the pinned ttyd's own
+  page plus `image/client/`; `WEBTERM_INDEX=` (empty) serves ttyd's page
+  unchanged.
+- Helm chart: `traefik.compress.enabled` gzips the page.
+- `just e2e-client`: browser check (headless Chrome, phone and desktop).
+
 ## 0.2.0
 
 - Persistent home: the image's home moves into a skeleton at build time

@@ -8,12 +8,18 @@ import yaml
 CHART = Path(__file__).resolve().parent.parent / 'deploy' / 'helm' / 'webterm'
 
 
-def render(*sets):
+def render_all(*sets):
+    """Every rendered document, in order."""
     args = ['helm', 'template', 'rel', str(CHART), '--namespace', 'ns']
     for item in sets:
         args += ['--set', item]
     out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
-    return {d['kind']: d for d in yaml.safe_load_all(out) if d}
+    return [d for d in yaml.safe_load_all(out) if d]
+
+
+def render(*sets):
+    """The rendered documents by kind (the last one of a kind wins)."""
+    return {d['kind']: d for d in render_all(*sets)}
 
 
 class Chart(unittest.TestCase):
@@ -41,6 +47,24 @@ class Chart(unittest.TestCase):
         notes = docs['Ingress']['metadata']['annotations']
         self.assertEqual(notes['traefik.ingress.kubernetes.io/router.middlewares'],
                          'ns-rel-basic-auth@kubernetescrd')
+
+    def test_compress_comes_after_basic_auth(self):
+        docs = render_all('ingress.enabled=true', 'ingress.hosts[0]=t.example.org',
+                          'traefik.basicAuth.enabled=true',
+                          'traefik.basicAuth.existingSecret=auth',
+                          'traefik.compress.enabled=true')
+        specs = {d['metadata']['name']: d['spec'] for d in docs if d['kind'] == 'Middleware'}
+        self.assertEqual(specs['rel-compress'], {'compress': {}})
+        self.assertIn('rel-basic-auth', specs)
+        ingress = [d for d in docs if d['kind'] == 'Ingress'][0]
+        notes = ingress['metadata']['annotations']
+        self.assertEqual(notes['traefik.ingress.kubernetes.io/router.middlewares'],
+                         'ns-rel-basic-auth@kubernetescrd,ns-rel-compress@kubernetescrd')
+
+    def test_no_middleware_annotation_by_default(self):
+        docs = render('ingress.enabled=true', 'ingress.hosts[0]=t.example.org')
+        self.assertNotIn('Middleware', docs)
+        self.assertFalse(docs['Ingress']['metadata'].get('annotations'))
 
     def test_basic_auth_needs_secret(self):
         with self.assertRaises(subprocess.CalledProcessError):
