@@ -55,6 +55,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   }
 
   void _pointerDown(PointerDownEvent e) {
+    // A long press may follow: see TerminalSession.prepareSelection.
+    ref.read(terminalsProvider).current?.prepareSelection();
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 2) {
       _pinchStartDistance = _pinchDistance;

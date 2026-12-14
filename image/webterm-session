@@ -54,9 +54,23 @@ reply() {
     fi
 }
 
+# finish ends the request with status $1, except under ttyd, where the
+# status is always 0. ttyd closes the websocket normally (code 1000) for
+# status 0 and abnormally (1006) otherwise, and it also answers a
+# client's own close with 1006: a client can only take 1006 for a lost
+# link and connect again. For a refused request or a tmux server that was
+# killed that would mean asking again for ever, and recreating sessions
+# that were ended on purpose. The reply line carries the error instead.
+finish() {
+    if [ -t 1 ]; then
+        exit 0
+    fi
+    exit "$1"
+}
+
 fail() {
     reply "{\"ok\":false,\"error\":\"$1\"}"
-    exit 2
+    finish 2
 }
 
 # valid_name succeeds for a name that is safe as a tmux target and inside
@@ -91,13 +105,20 @@ sessions_json() {
 attach() {
     need_tmux
     valid_name "${1:-}" || fail 'bad session name'
-    # SHELL: tmux takes its default shell for new windows from it.
+    # SHELL: a tmux server takes its default shell from the client that
+    # starts it. A server that is already running (tmux started by hand)
+    # keeps its own, as it keeps the rest of its configuration.
     SHELL=$shell
     export SHELL
+    # Not exec: tmux's own status (1 when its server is killed) must not
+    # reach ttyd, see finish.
+    status=0
     if [ "${2:-}" = mouse ]; then
-        exec tmux new-session -A -s "$1" \; set-option mouse on
+        tmux new-session -A -s "$1" \; set-option mouse on || status=$?
+    else
+        tmux new-session -A -s "$1" || status=$?
     fi
-    exec tmux new-session -A -s "$1"
+    finish "$status"
 }
 
 kill_session() {

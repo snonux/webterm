@@ -30,11 +30,14 @@ class Box:
         self.env = dict(os.environ, HOME=str(self.home), TTYD_ARGS_FILE=str(self.args_file),
                         PATH='%s:%s' % (bindir, os.environ['PATH']),
                         WEBTERM_HOME_SKEL=str(self.tmp / 'no-skel'), WEBTERM_INDEX='',
-                        WEBTERM_SHELL='/bin/sh', WEBTERM_SESSIONS='false')
+                        WEBTERM_SHELL='/bin/sh', WEBTERM_SESSIONS='false',
+                        WEBTERM_CHECK_ORIGIN='false', WEBTERM_INIT='')
 
     def run(self, *args, **env):
-        """Runs the entrypoint; returns (exit status, ttyd arguments or None)."""
-        done = subprocess.run(['sh', str(SCRIPT), *args], env=dict(self.env, **env),
+        """Runs the entrypoint; returns (exit status, ttyd arguments or None).
+        A variable given as None is unset."""
+        merged = {k: v for k, v in dict(self.env, **env).items() if v is not None}
+        done = subprocess.run(['sh', str(SCRIPT), *args], env=merged,
                               capture_output=True, text=True)
         ttyd = self.args_file.read_text().split('\n')[:-1] if self.args_file.exists() else None
         return done, ttyd
@@ -73,6 +76,31 @@ class Entrypoint(unittest.TestCase):
         _done, ttyd = self.box.run(WEBTERM_SESSIONS='true')
         self.assertEqual(ttyd[-1], '/bin/sh')
         self.assertNotIn('-a', ttyd)
+
+    def test_websockets_from_other_origins_are_refused_by_default(self):
+        _done, ttyd = self.box.run(WEBTERM_CHECK_ORIGIN=None)
+        self.assertEqual(ttyd, ['-W', '-i', '0.0.0.0', '-p', '7681', '-O', '/bin/sh'])
+
+    def test_the_origin_check_can_be_turned_off(self):
+        _done, ttyd = self.box.run(WEBTERM_CHECK_ORIGIN='false')
+        self.assertNotIn('-O', ttyd)
+
+    def test_ttyd_runs_under_tini_when_the_image_has_it(self):
+        # ttyd is process 1 in a container and does not reap processes it
+        # did not start (tmux servers, orphaned clients): tini does.
+        tini = self.box.tmp / 'bin' / 'tini'
+        tini.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TINI_ARGS_FILE"\n[ "$1" = -- ] && shift\nexec "$@"\n')
+        tini.chmod(0o755)
+        seen = self.box.tmp / 'tini-args'
+        done, ttyd = self.box.run(TINI_ARGS_FILE=str(seen), WEBTERM_INIT=None)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(seen.read_text().split('\n')[:2], ['--', 'ttyd'])
+        self.assertEqual(ttyd, ['-W', '-i', '0.0.0.0', '-p', '7681', '/bin/sh'])
+
+    def test_a_missing_init_is_not_fatal(self):
+        done, ttyd = self.box.run(WEBTERM_INIT='no-such-init')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(ttyd[-1], '/bin/sh')
 
     def test_index_is_served_with_dash_i(self):
         index = self.box.tmp / 'index.html'

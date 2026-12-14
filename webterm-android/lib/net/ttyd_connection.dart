@@ -34,7 +34,22 @@ class Endpoint {
   Map<String, String> get headers => username.isEmpty
       ? const {}
       : {HttpHeaders.authorizationHeader: basicAuth(username, password)};
+
+  /// Headers of the websocket handshake: the login, and the page's own
+  /// origin as a browser would send it. A webterm server refuses websockets
+  /// from any other origin (ttyd -O), so that a web page elsewhere cannot
+  /// open a terminal with the browser's saved login.
+  Map<String, String> get socketHeaders => {...headers, 'Origin': base.origin};
 }
+
+/// Whether [closeCode] says the server ended the terminal on purpose
+/// (its program exited), as opposed to the link being lost. Only ttyd's
+/// normal close counts. ttyd uses 1006 both for a program that failed and
+/// in answer to a client's own close, and a link that just breaks has no
+/// close frame at all (Dart reports 1005 or null), so everything else is
+/// treated as lost and retried. webterm-session therefore always ends
+/// with status 0 under ttyd, also when tmux failed.
+bool serverEnded(int? closeCode) => closeCode == WebSocketStatus.normalClosure;
 
 /// Opens connections. A type of its own so tests can supply a fake.
 typedef TtydOpener = Future<TtydConnection> Function(
@@ -49,8 +64,7 @@ abstract class TtydConnection {
   /// Server messages. Closes when the connection ends, for any reason.
   Stream<ServerFrame> get frames;
 
-  /// The websocket close code once [frames] is done: 1000 when the server
-  /// closed on purpose (the shell exited), anything else for a lost link.
+  /// The websocket close code once [frames] is done; see [serverEnded].
   int? get closeCode;
 
   void input(List<int> data);
@@ -67,7 +81,9 @@ const _connectTimeout = Duration(seconds: 15);
 /// Dead links are noticed by a missing pong instead of at the next key press.
 const _pingInterval = Duration(seconds: 20);
 
-/// Fetches a token, then opens and authenticates the websocket.
+/// Fetches a token, then opens and authenticates the websocket. Every
+/// failure comes out as a [TtydException], so callers can always show a
+/// reason and retry.
 Future<TtydConnection> openTtyd(
   Endpoint endpoint, {
   List<String> args = const [],
@@ -75,30 +91,46 @@ Future<TtydConnection> openTtyd(
   int rows = 24,
 }) async {
   final client = HttpClient()..connectionTimeout = _connectTimeout;
+  var connected = false;
   try {
     final token = await _fetchToken(client, endpoint).timeout(_connectTimeout);
-    final socket = await WebSocket.connect(
-      wsUri(endpoint.base, args).toString(),
-      protocols: const [ttydSubprotocol],
-      headers: endpoint.headers,
-      customClient: client,
-    ).timeout(_connectTimeout);
+    final socket = await _connectSocket(client, endpoint, args);
+    connected = true;
     socket.pingInterval = _pingInterval;
     socket.add(initFrame(token, columns, rows));
     return _SocketConnection(socket);
   } on TtydException {
-    client.close(force: true);
     rethrow;
   } on TimeoutException {
-    client.close(force: true);
     throw const TtydException(TtydFailure.network, 'The server did not answer in time');
   } on WebSocketException catch (e) {
-    client.close(force: true);
     throw TtydException(TtydFailure.protocol, 'No terminal at this address (${e.message})');
   } on IOException catch (e) {
     // SocketException, HandshakeException (TLS), HttpException.
-    client.close(force: true);
     throw TtydException(TtydFailure.network, _describe(e));
+  } finally {
+    // An upgraded socket no longer belongs to the client, so after a
+    // success this only drops the idle connection the token request left;
+    // after a failure whatever is still in flight is cut.
+    client.close(force: !connected);
+  }
+}
+
+/// Opens the websocket. A handshake that completes after the timeout gave
+/// up on it is closed, or it would stay open with nobody holding it and
+/// keep a shell alive on the server.
+Future<WebSocket> _connectSocket(HttpClient client, Endpoint endpoint, List<String> args) async {
+  final pending = WebSocket.connect(
+    wsUri(endpoint.base, args).toString(),
+    protocols: const [ttydSubprotocol],
+    headers: endpoint.socketHeaders,
+    customClient: client,
+  );
+  try {
+    return await pending.timeout(_connectTimeout);
+  } on TimeoutException {
+    unawaited(pending.then<void>((late) => late.close(), onError: (Object _) {}));
+    rethrow;
   }
 }
 
@@ -108,11 +140,15 @@ String _describe(IOException e) {
   return 'Connection error ($e)';
 }
 
+/// The status is checked before the body is read, and the body is decoded
+/// leniently: something else answering at this address (a captive portal,
+/// an error page in another encoding) must come out as "no terminal here",
+/// not as a decoding error.
 Future<String> _fetchToken(HttpClient client, Endpoint endpoint) async {
   final request = await client.getUrl(tokenUri(endpoint.base));
   endpoint.headers.forEach(request.headers.set);
   final response = await request.close();
-  final body = await utf8.decodeStream(response);
+  final body = await response.transform(const Utf8Decoder(allowMalformed: true)).join();
   if (response.statusCode == HttpStatus.unauthorized ||
       response.statusCode == HttpStatus.forbidden) {
     throw const TtydException(TtydFailure.auth, 'Wrong user name or password');

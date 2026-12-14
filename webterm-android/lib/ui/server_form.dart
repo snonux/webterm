@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,11 +36,20 @@ class _ServerFormState extends ConsumerState<ServerForm> {
   void initState() {
     super.initState();
     final server = widget.server;
-    if (server != null) {
-      ref.read(secretsProvider).read(server.id).then((p) {
-        if (mounted) _password.text = p;
-      });
+    if (server != null) unawaited(_loadPassword(server));
+  }
+
+  /// Fills in the stored password, unless the user was faster and has
+  /// typed one already. A keystore that cannot be read leaves the field
+  /// empty: the password is then simply entered again.
+  Future<void> _loadPassword(ServerProfile server) async {
+    final String stored;
+    try {
+      stored = await ref.read(secretsProvider).read(server.id);
+    } on Exception {
+      return;
     }
+    if (mounted && _password.text.isEmpty) _password.text = stored;
   }
 
   @override
@@ -69,6 +80,9 @@ class _ServerFormState extends ConsumerState<ServerForm> {
       return null;
     } on TtydException catch (e) {
       return e.message;
+    } on Object catch (e) {
+      // Never leave the form stuck on "Checking…".
+      return 'Connection error ($e)';
     }
   }
 

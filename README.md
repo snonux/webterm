@@ -72,6 +72,8 @@ Runtime environment (read by `webterm-entrypoint`):
 | `WEBTERM_SHELL` | user's login shell | Program ttyd starts per session. |
 | `WEBTERM_TTYD_ARGS` | empty | Extra ttyd flags, e.g. `-t fontSize=17`. |
 | `WEBTERM_SESSIONS` | `true` | ttyd runs `webterm-session`: a shell, or the tmux session the URL asks for ([Sessions](#sessions)). `false`: the shell only, URL arguments ignored. |
+| `WEBTERM_CHECK_ORIGIN` | `true` | ttyd `-O`: a websocket is accepted only from the page's own origin, so a page elsewhere cannot open a terminal with the login the browser has saved. Clients that are not browsers send `Origin: scheme://host[:port]` of the terminal. `false`: any origin, for a reverse proxy that rewrites the `Host` header. |
+| `WEBTERM_INIT` | `tini` | Init that runs ttyd as process 1's child and reaps orphaned processes (ended tmux servers and clients), which ttyd does not. Empty: none, for a runtime that brings its own. |
 | `WEBTERM_INDEX` | `/usr/local/share/webterm/index.html` | Page ttyd serves: ttyd's own plus the additions below. Empty: ttyd's page unchanged. |
 | `WEBTERM_HOME_SKEL` | `/usr/local/share/webterm/home-skel` | Skeleton copied into `$HOME` on every start. |
 | `WEBTERM_DOTFILES_URL` | unset | Git URL of your dotfiles: cloned if missing, fast-forwarded if present. |
@@ -148,6 +150,10 @@ protects the terminal, so there is no second port or login to configure,
 and it offers nothing a logged-in user could not type. Arguments are
 still checked strictly: only these verbs, names of at most 32 letters,
 digits, `-` and `_`, and nothing else is ever executed.
+A websocket is accepted only from the terminal's own page
+(`WEBTERM_CHECK_ORIGIN`), so no other web page can send these requests
+with a visitor's saved login; a client that is not a browser sends
+`Origin: scheme://host[:port]` of the terminal with its handshake.
 `WEBTERM_SESSIONS=false` turns all of it off; ttyd then runs the shell
 directly and ignores URL arguments. `python3 e2e/webterm_e2e.py URL --api
 list` talks to it from a script.

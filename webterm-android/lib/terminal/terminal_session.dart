@@ -12,6 +12,7 @@ import '../models.dart';
 import '../net/ttyd_connection.dart';
 import '../net/ttyd_protocol.dart';
 import 'keys.dart';
+import 'mouse.dart';
 
 enum LinkState {
   connecting,
@@ -20,7 +21,8 @@ enum LinkState {
   /// The link dropped; a new attempt is scheduled or running.
   reconnecting,
 
-  /// The server closed on purpose: the shell exited or tmux detached.
+  /// The server ended the terminal: the shell exited, tmux detached or
+  /// ended, or the session could not be attached.
   ended,
 
   /// The login was refused. Not retried: repeating a wrong password only
@@ -58,6 +60,7 @@ class TerminalSession extends ChangeNotifier {
   }) {
     terminal = Terminal(maxLines: 10000, onBell: () => onBell?.call());
     terminal.onOutput = _typed;
+    terminal.mouseHandler = mouseHandler;
     terminal.onResize = (columns, rows, _, _) => _connection?.resize(columns, rows);
     terminal.onTitleChange = _retitle;
   }
@@ -133,6 +136,12 @@ class TerminalSession extends ChangeNotifier {
     } on TtydException catch (e) {
       if (generation != _generation || _disposed) return;
       _failed(e);
+    } on Object catch (e) {
+      // Anything else (the keystore refusing to give the password, a bug
+      // in a plugin) must not leave the terminal "connecting" for ever:
+      // it is shown and retried like a network error.
+      if (generation != _generation || _disposed) return;
+      _failed(TtydException(TtydFailure.network, 'Connection error ($e)'));
     }
   }
 
@@ -173,7 +182,9 @@ class TerminalSession extends ChangeNotifier {
     if (connection != _connection || _disposed) return;
     _connection = null;
     _frames = null;
-    if (connection.closeCode == 1000) return _set(LinkState.ended);
+    // Not retried: reattaching would recreate a session that was ended
+    // on purpose.
+    if (serverEnded(connection.closeCode)) return _set(LinkState.ended);
     if (!isPersistent) {
       // ttyd ends a plain shell's socket without a close code, so an
       // exited shell and a lost link look the same here.
@@ -205,11 +216,16 @@ class TerminalSession extends ChangeNotifier {
   @visibleForTesting
   Future<void> dropLink() async => _connection?.abort();
 
-  /// What the terminal emits for typed keys goes to the server, with the
-  /// one-shot modifiers applied to a single typed character.
+  /// What the terminal emits goes to the server. Typed input takes the
+  /// one-shot modifiers and uses them up, whatever its length (an emoji or
+  /// a swiped word is sent as it is, but Ctrl must not stay armed for the
+  /// key after it). Reports the terminal writes by itself (mouse, focus,
+  /// status replies, a bracketed paste) start with ESC and are not typing:
+  /// a tap on the screen must not use up a waiting Ctrl.
   void _typed(String data) {
-    final out = applyModifiers(data, ctrl: ctrl, alt: alt);
-    if (data.length == 1) _clearModifiers();
+    final report = data.length > 1 && data.codeUnitAt(0) == 0x1b;
+    final out = report ? data : applyModifiers(data, ctrl: ctrl, alt: alt);
+    if (!report) _clearModifiers();
     _connection?.input(utf8.encode(out));
   }
 
@@ -247,6 +263,21 @@ class TerminalSession extends ChangeNotifier {
   void sendSnippet(Snippet snippet) {
     terminal.paste(snippet.text);
     if (snippet.enter) terminal.keyInput(TerminalKey.enter);
+  }
+
+  /// Makes every line selectable again; called when a finger lands on the
+  /// terminal, before a long press can select. xterm.dart 4.0.0 marks a
+  /// line as removed when a program scrolls its own screen (tmux, less,
+  /// an editor): the line is moved by assignment, and overwriting its old
+  /// slot detaches it. A selection that starts on such a line counts as
+  /// gone, so nothing could be copied from most of a tmux screen.
+  /// Assigning a line to its own slot attaches it again.
+  void prepareSelection() {
+    final lines = terminal.buffer.lines;
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (!line.attached) lines[i] = line;
+    }
   }
 
   /// The selected text, or null without a selection.

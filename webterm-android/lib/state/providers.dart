@@ -58,7 +58,10 @@ class ServersNotifier extends Notifier<List<ServerProfile>> {
   Future<SessionApi> api(ServerProfile server) async =>
       SessionApi(await endpoint(server), open: ref.read(openerProvider));
 
+  /// Removes the server, its password and its open terminals: without
+  /// the password they could only fail to reconnect.
   Future<void> remove(ServerProfile server) async {
+    ref.read(terminalsProvider.notifier).closeServer(server);
     state = [for (final s in state) if (s.id != server.id) s];
     await ref.read(prefsProvider).saveServers(state);
     await ref.read(secretsProvider).delete(server.id);
@@ -141,22 +144,29 @@ class TerminalsNotifier extends Notifier<TerminalsState> {
 
   void activate(int index) => state = TerminalsState(state.sessions, index);
 
-  /// Closes the terminal's connection. A tmux session keeps running.
+  /// Closes the terminal's connection. A tmux session keeps running. The
+  /// terminal that is shown stays shown; only when it is the one closed
+  /// does its neighbour take its place.
   void close(TerminalSession session) {
+    final shown = state.current;
     final rest = [for (final s in state.sessions) if (s != session) s];
-    final active = state.active.clamp(0, rest.isEmpty ? 0 : rest.length - 1);
-    state = TerminalsState(rest, active);
+    final kept = shown == null ? -1 : rest.indexOf(shown);
+    final last = rest.isEmpty ? 0 : rest.length - 1;
+    state = TerminalsState(rest, kept >= 0 ? kept : state.active.clamp(0, last));
     _open.remove(session);
     session.dispose();
   }
 
   /// Closes the terminals attached to a session that was just ended.
-  void closeNamed(ServerProfile server, String name) {
-    final gone = state.sessions
-        .where((s) => s.server.id == server.id && s.sessionName == name)
-        .toList();
-    gone.forEach(close);
-  }
+  void closeNamed(ServerProfile server, String name) => _closeWhere(
+      (s) => s.server.id == server.id && s.sessionName == name);
+
+  /// Closes every terminal on [server].
+  void closeServer(ServerProfile server) =>
+      _closeWhere((s) => s.server.id == server.id);
+
+  void _closeWhere(bool Function(TerminalSession) gone) =>
+      state.sessions.where(gone).toList().forEach(close);
 
   /// The app is in the foreground again: Android may have cut the sockets
   /// while it was not, so waiting terminals reconnect at once.

@@ -125,6 +125,24 @@ void main() {
       expect([session.ctrl, session.alt], [false, false]);
     });
 
+    test('Ctrl is used up by longer input and kept through terminal reports', () async {
+      final fake = FakeServer();
+      final session = newSession(fake);
+      await settle();
+      final conn = fake.terminals.single;
+      const ctrlKey = ExtraKey.modifier('Ctrl', ExtraKeyKind.ctrl);
+      session.pressKey(ctrlKey);
+      session.terminal.textInput('😀'); // two UTF-16 code units
+      session.terminal.textInput('c');
+      expect(conn.typed, ['😀', 'c']);
+      conn.typed.clear();
+      session.pressKey(ctrlKey);
+      session.terminal.onOutput!('\x1b[I'); // a focus report, not typing
+      expect(session.ctrl, isTrue);
+      session.terminal.textInput('c');
+      expect(conn.typed, ['\x1b[I', '\x03']);
+    });
+
     test('Ctrl with an arrow key is encoded once, by the terminal', () async {
       final fake = FakeServer();
       final session = newSession(fake);
@@ -133,6 +151,53 @@ void main() {
       session.pressKey(const ExtraKey.terminal('→', TerminalKey.arrowRight));
       expect(fake.terminals.single.typed, ['\x1b[1;5C']);
       expect(session.ctrl, isFalse);
+    });
+
+    test('a swipe reaches tmux as wheel events it understands', () async {
+      final fake = FakeServer();
+      final session = newSession(fake);
+      await settle();
+      final conn = fake.terminals.single;
+      const at = CellOffset(4, 9);
+      bool wheel(TerminalMouseButton button) =>
+          session.terminal.mouseInput(button, TerminalMouseButtonState.down, at);
+      // Without mouse reporting nothing is sent: the view scrolls itself.
+      expect(wheel(TerminalMouseButton.wheelUp), isFalse);
+      conn.output('\x1b[?1002h\x1b[?1006h'); // what tmux asks for: SGR reports
+      await settle();
+      wheel(TerminalMouseButton.wheelUp);
+      wheel(TerminalMouseButton.wheelDown);
+      // Buttons 64 and 65: 68 and 69 would be Shift with the wheel, which
+      // tmux has no binding for.
+      expect(conn.typed, ['\x1b[<64;5;10M', '\x1b[<65;5;10M']);
+      conn.typed.clear();
+      conn.output('\x1b[?1006l'); // the older encoding: 32 added to each number
+      await settle();
+      wheel(TerminalMouseButton.wheelUp);
+      expect(conn.typed, ['\x1b[M\x60\x25\x2a']);
+      conn.typed.clear();
+      session.terminal.mouseInput(
+          TerminalMouseButton.left, TerminalMouseButtonState.down, at);
+      expect(conn.typed.single, startsWith('\x1b[M '));
+    });
+
+    test('text on lines the program scrolled can still be selected', () async {
+      final fake = FakeServer();
+      final session = newSession(fake);
+      await settle();
+      // What tmux does all day: its own screen, and more lines than fit.
+      final lines = [for (var i = 1; i <= 40; i++) 'line$i'].join('\r\n');
+      fake.terminals.single.output('\x1b[?1049h\x1b[H$lines');
+      await settle();
+      final buffer = session.terminal.buffer;
+      final row = buffer.getText().split('\n').indexOf('line30');
+      expect(row, isNonNegative);
+      session.prepareSelection(); // the screen calls this when a finger lands
+      session.controller.setSelection(
+        buffer.createAnchorFromOffset(CellOffset(0, row)),
+        buffer.createAnchorFromOffset(CellOffset(6, row)),
+      );
+      expect(session.selectedText, 'line30');
     });
 
     test('a snippet is pasted and Enter typed after it', () async {
@@ -185,6 +250,49 @@ void main() {
       session.reconnectNow();
       await settle();
       expect(session.state, LinkState.connected);
+    });
+
+    test('an unexpected error is shown and retried like a network error', () async {
+      final fake = FakeServer()..failure = StateError('keystore locked');
+      final session = newSession(fake);
+      await settle();
+      expect(session.state, LinkState.reconnecting);
+      expect(session.error, contains('keystore locked'));
+      fake.failure = null;
+      session.reconnectNow();
+      await settle();
+      expect(session.state, LinkState.connected);
+    });
+
+    test('a newer attempt replaces a slow one, which is closed', () async {
+      final slow = Completer<void>();
+      final fake = FakeServer()..gate = slow.future;
+      final session = newSession(fake);
+      await settle();
+      fake.gate = null;
+      session.reconnectNow();
+      await settle();
+      final current = fake.terminals.single;
+      slow.complete();
+      await settle();
+      expect(fake.terminals, hasLength(2));
+      final late = fake.terminals.firstWhere((c) => c != current);
+      expect([late.closedByClient, current.closedByClient], [true, false]);
+      session.terminal.textInput('x');
+      expect([current.typed, late.typed], [['x'], isEmpty]);
+    });
+
+    test('a terminal closed while still connecting closes what arrives', () async {
+      final slow = Completer<void>();
+      final fake = FakeServer()..gate = slow.future;
+      final session = TerminalSession(
+          server: server, endpoint: () async => endpoint, sessionName: 'main', open: fake.open)
+        ..start();
+      await settle();
+      session.dispose();
+      slow.complete();
+      await settle();
+      expect(fake.terminals.single.closedByClient, isTrue);
     });
 
     test('a plain shell that loses its link is gone, not reconnected', () async {

@@ -63,6 +63,20 @@ void main() {
       expect(Endpoint(Uri.parse('https://h/')).headers, isEmpty);
     });
 
+    test('the websocket handshake names the page as its origin', () {
+      final plain = Endpoint(Uri.parse('https://h.example/term/'));
+      expect(plain.headers, isEmpty);
+      expect(plain.socketHeaders, {'Origin': 'https://h.example'});
+      final login = Endpoint(Uri.parse('http://h.example:8080/'), username: 'u', password: 'p');
+      expect(login.socketHeaders,
+          {'authorization': basicAuth('u', 'p'), 'Origin': 'http://h.example:8080'});
+    });
+
+    test('which close codes mean the server ended the terminal', () {
+      expect(serverEnded(1000), isTrue);
+      expect([null, 1001, 1005, 1006, 1011].any(serverEnded), isFalse);
+    });
+
     test('token body', () {
       expect(parseToken('{"token": ""}'), '');
       expect(parseToken('{"token": "abc"}'), 'abc');

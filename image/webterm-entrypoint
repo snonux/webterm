@@ -19,6 +19,17 @@
 #                          session or lists and ends sessions. false:
 #                          ttyd runs the shell itself and ignores URL
 #                          arguments.
+#   WEBTERM_CHECK_ORIGIN   true (default): ttyd -O, a websocket is only
+#                          accepted from the page's own origin (the
+#                          Origin header names the host in Host), so a
+#                          web page elsewhere cannot open a terminal with
+#                          the login the browser has saved. false: any
+#                          origin, for a reverse proxy that rewrites the
+#                          Host header.
+#   WEBTERM_INIT           init that runs ttyd and reaps orphaned
+#                          processes (default tini). Empty: none, for a
+#                          runtime that brings its own (podman --init, a
+#                          shared process namespace).
 #   WEBTERM_HOME_SKEL      skeleton copied into $HOME on every start
 #                          (default /usr/local/share/webterm/home-skel).
 #   WEBTERM_DOTFILES_URL   git URL of a dotfiles repository (optional).
@@ -146,6 +157,22 @@ if [ "${WEBTERM_SESSIONS:-true}" = true ] && command -v webterm-session >/dev/nu
     program=webterm-session
     set -- "$@" -a
 fi
+# A browser sends its saved basic-auth login with a websocket opened by
+# any page, and ttyd's token is empty behind a proxy's login: without the
+# origin check a page elsewhere could run commands in a visitor's terminal.
+if [ "${WEBTERM_CHECK_ORIGIN:-true}" = true ]; then
+    set -- "$@" -O
+fi
 # WEBTERM_TTYD_ARGS is word-split on purpose: it carries several flags.
 # shellcheck disable=SC2086
-exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" "$@" ${WEBTERM_TTYD_ARGS:-} "$program"
+set -- ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" "$@" ${WEBTERM_TTYD_ARGS:-} "$program"
+# An init as process 1: ttyd only waits for the programs it started
+# itself, so everything else that ends up under process 1 (a tmux server,
+# a tmux client whose wrapper was hung up, the API's sleep) would stay a
+# zombie for the life of the container. An image without it (a derived
+# one that removed the package) runs ttyd directly, as before.
+init=${WEBTERM_INIT-tini}
+if [ -n "$init" ] && command -v "$init" >/dev/null 2>&1; then
+    set -- "$init" -- "$@"
+fi
+exec "$@"

@@ -73,7 +73,11 @@ void main() {
   });
 
   test('a wrong password is refused as a login failure', () async {
-    if (endpoint.username.isEmpty) return; // server without a login
+    if (endpoint.username.isEmpty) {
+      // Shown as skipped, not as passed: nothing was checked.
+      markTestSkipped('the server has no login (set WEBTERM_BASIC_AUTH)');
+      return;
+    }
     final bad = Endpoint(endpoint.base, username: endpoint.username, password: 'not-the-password');
     await expectLater(openTtyd(bad),
         throwsA(isA<TtydException>().having((e) => e.kind, 'kind', TtydFailure.auth)));

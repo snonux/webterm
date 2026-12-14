@@ -3,7 +3,11 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Bell and key feedback. -->
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- allowBackup off: stored passwords are encrypted with a key that
+         never leaves this device, so a restored backup could not read
+         them, and server addresses do not belong in a cloud backup. -->
     <application
+        android:allowBackup="false"
         android:label="Webterm"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

@@ -51,9 +51,10 @@ class FakeConnection implements TtydConnection {
   void outputBytes(List<int> bytes) =>
       _frames.add(OutputFrame(Uint8List.fromList(bytes)));
 
-  /// The connection ends: 1000 is the server closing on purpose, 1006 a
-  /// lost link.
-  Future<void> drop([int code = 1006]) async {
+  /// The connection ends. 1005 is what Dart reports for a link that broke
+  /// without a close frame; 1000 is ttyd ending the terminal because its
+  /// program exited.
+  Future<void> drop([int code = 1005]) async {
     closeCode = code;
     await _frames.close();
   }
@@ -68,8 +69,9 @@ class FakeServer {
   /// shell prompt and no reply.
   bool hasApi = true;
 
-  /// Thrown by the next opens while set.
-  TtydException? failure;
+  /// Thrown by the next opens while set. Usually a [TtydException]; any
+  /// other object stands for an unexpected error.
+  Object? failure;
 
   /// While set, an open does not finish until it completes: a slow network.
   Future<void>? gate;

@@ -41,7 +41,8 @@ COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/webterm/THIRD_PARTY_NOTICES.md
 
 RUN <<'EOS'
 set -eu
-dnf install -y bash fish git openssh-clients sudo tmux curl less ncurses procps-ng hostname util-linux
+# tini: the init webterm-entrypoint runs ttyd under.
+dnf install -y bash fish git openssh-clients sudo tmux curl less ncurses procps-ng hostname util-linux tini
 /usr/local/libexec/webterm/install-ttyd
 # ttyd's own page plus client/: /usr/local/share/webterm/index.html, which
 # the entrypoint serves with ttyd -I.

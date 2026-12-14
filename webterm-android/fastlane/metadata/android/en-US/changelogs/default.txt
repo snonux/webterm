@@ -1,1 +1,1 @@
-First release: sessions that survive a locked phone, key bar, tabs, pinch zoom, colour schemes, copy and paste, snippets.
+Swipe scrolls tmux history; long-press copy works after scrolling; works with webterm 0.4.1 servers (origin check); fixes for sticky Ctrl/Alt, tabs and connection errors.

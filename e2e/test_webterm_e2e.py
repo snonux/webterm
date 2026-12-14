@@ -10,6 +10,10 @@ class FakeSocket:
 
     def __init__(self, data):
         self.data = bytearray(data)
+        self.closed = False
+
+    def close(self):
+        self.closed = True
 
     def recv(self, n):
         out = bytes(self.data[:n])
@@ -121,7 +125,36 @@ class Api(unittest.TestCase):
         self.assertIsNone(e2e.api_reply(b'WEBTERM-API:{"ok":tr'))
 
 
+class ForeignOrigin(unittest.TestCase):
+    def setUp(self):
+        self.real = e2e.open_ws
+        self.addCleanup(lambda: setattr(e2e, 'open_ws', self.real))
+        self.target = e2e.Target('http://127.0.0.1:1')
+        self.origins = []
+
+    def test_a_refusing_server_passes(self):
+        def refuse(_target, _auth, args=(), origin=None):
+            self.origins.append(origin)
+            raise e2e.CheckFailed('connection closed')
+        e2e.open_ws = refuse
+        e2e.check_foreign_origin(self.target, None)
+        self.assertEqual(self.origins, [e2e.FOREIGN_ORIGIN])
+
+    def test_an_accepting_server_fails_and_the_socket_is_closed(self):
+        ss = FakeSocket(b'')
+        e2e.open_ws = lambda *_a, **_k: (ss, bytearray())
+        with self.assertRaisesRegex(e2e.CheckFailed, 'another origin was accepted'):
+            e2e.check_foreign_origin(self.target, None)
+        self.assertTrue(ss.closed)
+
+
 class Targets(unittest.TestCase):
+    def test_origin_is_the_page_the_socket_belongs_to(self):
+        self.assertEqual(e2e.Target('https://term.example.org/x/').origin,
+                         'https://term.example.org')
+        self.assertEqual(e2e.Target('http://127.0.0.1:17681', connect='10.0.0.1').origin,
+                         'http://127.0.0.1:17681')
+
     def test_defaults_and_host_header(self):
         t = e2e.Target('https://term.example.org')
         self.assertEqual((t.tls, t.port, t.host_header), (True, 443, 'term.example.org'))

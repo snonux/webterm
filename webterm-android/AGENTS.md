@@ -7,6 +7,15 @@ as the other apps (Flutter, Riverpod, flutter_secure_storage).
   session API of `../image/webterm-session`
   (`lib/net/session_api.dart`). Change the two sides together, and keep
   `../README.md#sessions` in step.
+- The websocket handshake sends `Origin` (the terminal's own): the
+  server refuses any other, and a missing one. Keep it when touching
+  `openTtyd`.
+- Only close code 1000 means the server ended the terminal; everything
+  else is a lost link and is retried (`serverEnded`).
+- Two workarounds for xterm.dart 4.0.0 live in `lib/terminal/`
+  (`mouse.dart`: wheel button numbers; `prepareSelection`: lines a
+  program scrolled). Check both before removing them on an upgrade: the
+  device test's scroll and copy steps fail without them.
 - Login is HTTP basic auth, the same account as the web page. Do not add
   a second account system to the app.
 - Generic, like the rest of the repository: no server address, user name

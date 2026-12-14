@@ -91,5 +91,35 @@ class Session(unittest.TestCase):
         self.assertEqual(shell, '/bin/sh')
 
 
+    def on_terminal(self, *args):
+        """Starts a request on a terminal of its own, as ttyd runs it;
+        script -e passes the request's exit status on."""
+        if not shutil.which('script'):
+            self.skipTest('needs script(1)')
+        cmd = ' '.join(['sh', str(SCRIPT), *args])
+        proc = subprocess.Popen(['script', '-qec', cmd, '/dev/null'],
+                                env=dict(self.env, WEBTERM_API_LINGER='0'),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def test_under_ttyd_a_refused_request_still_ends_cleanly(self):
+        # ttyd turns a failing program into an abnormal close, which a
+        # client takes for a lost link and answers by connecting again.
+        proc = self.on_terminal('attach', "'a;b'")
+        out, _ = proc.communicate(timeout=10)
+        self.assertIn('"error":"bad session name"', out)
+        self.assertEqual(proc.returncode, 0)
+
+    def test_under_ttyd_a_killed_tmux_server_ends_the_session_cleanly(self):
+        proc = self.on_terminal('attach', 'gone')
+        for _ in range(50):
+            if self.api('list')[1]['sessions']:
+                break
+            subprocess.run(['sleep', '0.1'])
+        self.tmux('kill-server')
+        self.assertEqual(proc.wait(timeout=10), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,11 +1,44 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
-- Android app: the terminal's size is sent again once the connection is
-  made (a first layout during a slow connect was lost, so tmux drew for
-  80x24); the store screenshots can be retaken with
-  `just android-screenshots`.
+- Security: ttyd now runs with `-O`, so a websocket is accepted only from
+  the terminal's own origin. Before, a web page elsewhere could open a
+  terminal (or send a session request) with the basic-auth login the
+  visitor's browser had saved. Clients that are not browsers must send
+  `Origin: scheme://host[:port]`: the e2e checker and the Android app
+  from 0.1.1 do, **app 0.1.0 can no longer connect**.
+  `WEBTERM_CHECK_ORIGIN=false` restores the old behaviour for a reverse
+  proxy that rewrites the `Host` header.
+- ttyd runs under `tini`: as process 1 it never reaped processes it did
+  not start, so every ended tmux server or client stayed a zombie until
+  the container restarted. `WEBTERM_INIT` selects another init or none.
+- `webterm-session` always ends with status 0 under ttyd. A refused
+  request or a killed tmux server closed the websocket abnormally (1006),
+  which clients take for a lost link: the Android app reattached for
+  ever and recreated sessions that had been ended.
+- e2e: every check also verifies that a websocket from another origin is
+  refused (`--any-origin` skips it).
+- Android app 0.1.1:
+  - sends the page's origin with its websocket, as the server now asks;
+  - a swipe scrolls tmux's history (the terminal library numbered wheel
+    events as Shift+wheel, which tmux ignores);
+  - a long press selects text again on lines tmux has scrolled;
+  - the terminal's size is sent again once the connection is made (a
+    first layout during a slow connect was lost, so tmux drew for 80x24);
+  - sticky Ctrl and Alt are used up by any typed input, also an emoji or
+    a swiped word, and no longer by a tap on a tmux screen;
+  - closing a tab left of the shown one no longer switches terminals;
+    removing a server closes its terminals;
+  - an unexpected connection error (unreadable keystore, an answer in
+    another encoding) is shown and retried instead of "Connecting…" for
+    ever; damaged stored settings no longer keep the app from starting;
+  - no Android backup of the app's data (stored passwords could not be
+    read after a restore anyway).
+- Release workflow: the tag is checked out as `refs/tags/…`, no stored
+  git credentials, and the F-Droid token reaches only the step using it.
+- The on-device test (`just android-device-e2e`) now walks through every
+  feature; `just android-screenshots` retakes the store screenshots.
 
 ## 0.4.0
 

@@ -40,7 +40,9 @@ env:
   APP_DIR: webterm-android
   FLUTTER_VERSION: 3.47.5  # used when APP_DIR has no .flutter-version
   TAG: ${{ inputs.tag || github.ref_name }}
-  FDROID_DISPATCH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
+  # Only whether the token exists: the token itself is given to the one
+  # step that uses it, not to the build, which runs third-party code.
+  HAS_FDROID_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN != '' }}
 
 jobs:
   apk:
@@ -79,9 +81,13 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
           echo "Created $TAG at $GITHUB_SHA"
 
+      # refs/tags/: a branch of the same name must never be built in the
+      # tag's place. No stored credentials: the build needs none, and the
+      # steps that write use GH_TOKEN.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
 
       - name: The tag matches pubspec.yaml
         id: version
@@ -161,9 +167,9 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${apks[@]}"
 
       - name: Refresh the F-Droid repo now
-        if: env.FDROID_DISPATCH_TOKEN != ''
+        if: env.HAS_FDROID_TOKEN == 'true'
         env:
-          GH_TOKEN: ${{ env.FDROID_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
         run: gh api repos/snonux/fdroid/dispatches -f event_type=app-release
 
       - name: Forget the release key

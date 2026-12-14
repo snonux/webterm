@@ -69,6 +69,9 @@ class Target:
         self.timeout = timeout
         default = (self.tls and self.port == 443) or (not self.tls and self.port == 80)
         self.host_header = self.host if default else '%s:%d' % (self.host, self.port)
+        # What a browser showing this page sends as Origin on its
+        # websocket; a webterm server refuses any other (ttyd -O).
+        self.origin = '%s://%s' % (parts.scheme, self.host_header)
 
     def connect(self):
         """Opens a socket; TLS with ALPN http/1.1 so the upgrade can work."""
@@ -287,11 +290,16 @@ def ws_path(args):
     return '/ws?' + urllib.parse.urlencode([('arg', arg) for arg in args])
 
 
-def open_ws(target, auth, args=()):
-    """Upgrades GET /ws; returns (socket, bytes already read past the head)."""
+def open_ws(target, auth, args=(), origin=None):
+    """Upgrades GET /ws; returns (socket, bytes already read past the head).
+
+    The handshake names the page's own origin, as its browser would;
+    [origin] stands in for a page somewhere else.
+    """
     ss = target.connect()
     key = base64.b64encode(os.urandom(16)).decode()
     lines = ['GET %s HTTP/1.1' % ws_path(args), 'Host: %s' % target.host_header,
+             'Origin: %s' % (origin or target.origin),
              'Upgrade: websocket', 'Connection: Upgrade',
              'Sec-WebSocket-Key: %s' % key, 'Sec-WebSocket-Version: 13',
              'Sec-WebSocket-Protocol: tty']
@@ -535,6 +543,27 @@ def shell(target, auth, token, opts):
         ss.close()
 
 
+# Stands for any page that is not the terminal's own (.invalid never
+# resolves, RFC 2606).
+FOREIGN_ORIGIN = 'https://elsewhere.invalid'
+
+
+def check_foreign_origin(target, auth):
+    """Fails if a websocket opened by a page elsewhere is accepted.
+
+    A browser sends its saved login with such a socket, so an accepting
+    server lets any page the user visits run commands in their terminal.
+    """
+    try:
+        ss, _ = open_ws(target, auth, origin=FOREIGN_ORIGIN)
+    except (CheckFailed, OSError):
+        print('%s: websocket from another origin is refused' % target.host)
+        return
+    ss.close()
+    raise CheckFailed('%s: websocket from another origin was accepted '
+                      '(WEBTERM_CHECK_ORIGIN is off?)' % target.host)
+
+
 def check(target, user, secret, opts):
     """Runs every check against one target."""
     auth = None
@@ -556,6 +585,8 @@ def check(target, user, secret, opts):
     if code != 200:
         raise CheckFailed('%s: GET /token returned %d' % (target.host, code))
     token = token_from(target.host, body)
+    if not opts.any_origin:
+        check_foreign_origin(target, auth)
     if opts.api:
         api(target, auth, token, opts)
     else:
@@ -583,6 +614,9 @@ def parse_args(argv):
     p.add_argument('--api', nargs='+', metavar='WORD',
                    help='send a webterm-session request instead of opening a '
                         'shell: list, info, or kill NAME')
+    p.add_argument('--any-origin', action='store_true',
+                   help='skip the check that a websocket from another origin is '
+                        'refused (a server with WEBTERM_CHECK_ORIGIN=false)')
     p.add_argument('--timeout', type=float, default=30, help='seconds per session')
     return p.parse_args(argv)
 

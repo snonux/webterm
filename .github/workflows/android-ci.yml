@@ -24,6 +24,8 @@ jobs:
         working-directory: webterm-android
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: flutter
         run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
