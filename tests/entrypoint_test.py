@@ -30,7 +30,7 @@ class Box:
         self.env = dict(os.environ, HOME=str(self.home), TTYD_ARGS_FILE=str(self.args_file),
                         PATH='%s:%s' % (bindir, os.environ['PATH']),
                         WEBTERM_HOME_SKEL=str(self.tmp / 'no-skel'), WEBTERM_INDEX='',
-                        WEBTERM_SHELL='/bin/sh')
+                        WEBTERM_SHELL='/bin/sh', WEBTERM_SESSIONS='false')
 
     def run(self, *args, **env):
         """Runs the entrypoint; returns (exit status, ttyd arguments or None)."""
@@ -61,6 +61,18 @@ class Entrypoint(unittest.TestCase):
         done, ttyd = self.box.run(WEBTERM_PORT='7000', WEBTERM_TTYD_ARGS='-t fontSize=17')
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(ttyd, ['-W', '-i', '0.0.0.0', '-p', '7000', '-t', 'fontSize=17', '/bin/sh'])
+
+    def test_sessions_run_the_wrapper_with_url_arguments(self):
+        wrapper = self.box.tmp / 'bin' / 'webterm-session'
+        wrapper.write_text('#!/bin/sh\n')
+        wrapper.chmod(0o755)
+        _done, ttyd = self.box.run(WEBTERM_SESSIONS='true')
+        self.assertEqual(ttyd, ['-W', '-i', '0.0.0.0', '-p', '7681', '-a', 'webterm-session'])
+
+    def test_sessions_without_the_wrapper_fall_back_to_the_shell(self):
+        _done, ttyd = self.box.run(WEBTERM_SESSIONS='true')
+        self.assertEqual(ttyd[-1], '/bin/sh')
+        self.assertNotIn('-a', ttyd)
 
     def test_index_is_served_with_dash_i(self):
         index = self.box.tmp / 'index.html'

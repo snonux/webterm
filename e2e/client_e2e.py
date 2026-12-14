@@ -48,7 +48,8 @@ def page_url():
 class Browser:
     """One headless Chrome on URL with the given device metrics."""
 
-    def __init__(self, metrics):
+    def __init__(self, metrics, query=''):
+        self.query = query  # e.g. '?arg=attach&arg=main', see webterm-session
         self.chrome = devtools.Chrome()
         self.cdp = self.chrome.cdp
         try:
@@ -63,7 +64,7 @@ class Browser:
 
     def load(self):
         """(Re)loads the page and waits for a shell prompt."""
-        self.cdp.call('Page.navigate', url=page_url())
+        self.cdp.call('Page.navigate', url=page_url() + self.query)
         self.wait(lambda: self.js('!!window.term') and self.screen().strip(), 'a prompt')
         self.js('term.focus()')  # headless Chrome does not focus the page itself
 
@@ -301,6 +302,35 @@ class Desktop(unittest.TestCase):
         b.type("printf 'webterm-%d\\n' 42")  # no shell arithmetic: any shell
         b.enter()
         b.wait(lambda: 'webterm-42' in b.screen(), 'the command output')
+
+
+class Sessions(unittest.TestCase):
+    """?arg=attach&arg=NAME in the page URL opens a tmux session that
+    outlives the page (image/webterm-session)."""
+
+    NAME = 'e2e-web'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Browser(DESKTOP, '?arg=attach&arg=' + cls.NAME)
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.b.type('tmux kill-session -t ' + cls.NAME)
+            cls.b.enter()
+            time.sleep(0.5)
+        finally:
+            cls.b.close()
+
+    def test_url_arguments_attach_a_session_that_survives_a_reload(self):
+        b = self.b
+        b.wait(lambda: '[%s]' % self.NAME in b.screen(), 'the tmux status line')
+        b.type("printf 'kept-%d\\n' 7")
+        b.enter()
+        b.wait(lambda: 'kept-7' in b.screen(), 'the command output')
+        b.load()  # a new connection: tmux shows the same screen again
+        b.wait(lambda: 'kept-7' in b.screen(), 'the session after a reload')
 
 
 if __name__ == '__main__':

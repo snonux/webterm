@@ -1,0 +1,1 @@
+First release: sessions that survive a locked phone, key bar, tabs, pinch zoom, colour schemes, copy and paste, snippets.

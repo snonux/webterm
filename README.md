@@ -29,8 +29,10 @@ placeholder name (`term.f3s.foo.zone`), not where a real instance runs.
 | `image/Dockerfile` | Base image: Fedora (pinned by digest), ttyd (pinned release, sha256-checked), bash, fish, git, OpenSSH client, tmux, sudo, one unprivileged user. |
 | `image/webterm-entrypoint` | Home skeleton sync, optional dotfiles clone or fast-forward, setup command, then `exec ttyd`. Configured by environment variables. |
 | `image/webterm-freeze-home` | Moves an image's home into the skeleton at build time, so a persistent volume can be mounted on the home. |
+| `image/webterm-session` | What ttyd runs per connection: the shell, or a named tmux session the URL asks for; also lists and ends sessions for clients ([Sessions](#sessions)). |
 | `image/install-ttyd` | Downloads and verifies the pinned ttyd binary (x86_64, aarch64). |
 | `image/client/`, `image/webterm-build-index` | Additions to ttyd's page for phones and touch (viewport, key bar, keyboard-aware sizing, gestures), and the build step that inserts them. |
+| `webterm-android/` | Android app (Flutter): the terminal as a native client with persistent sessions ([Android app](#android-app)). |
 | `deploy/helm/webterm` | Helm chart: Deployment, Service, optional Ingress and Traefik basic auth. |
 | `e2e/webterm_e2e.py` | Standard-library-only end-to-end check: TLS, 401 without credentials, ttyd token, websocket session, prompt, command output. |
 | `e2e/client_e2e.py` | Browser check in headless Chrome: phone emulation (layout, key bar, gestures) and a desktop window. |
@@ -69,6 +71,7 @@ Runtime environment (read by `webterm-entrypoint`):
 | `WEBTERM_PORT` | `7681` | ttyd listen port. |
 | `WEBTERM_SHELL` | user's login shell | Program ttyd starts per session. |
 | `WEBTERM_TTYD_ARGS` | empty | Extra ttyd flags, e.g. `-t fontSize=17`. |
+| `WEBTERM_SESSIONS` | `true` | ttyd runs `webterm-session`: a shell, or the tmux session the URL asks for ([Sessions](#sessions)). `false`: the shell only, URL arguments ignored. |
 | `WEBTERM_INDEX` | `/usr/local/share/webterm/index.html` | Page ttyd serves: ttyd's own plus the additions below. Empty: ttyd's page unchanged. |
 | `WEBTERM_HOME_SKEL` | `/usr/local/share/webterm/home-skel` | Skeleton copied into `$HOME` on every start. |
 | `WEBTERM_DOTFILES_URL` | unset | Git URL of your dotfiles: cloned if missing, fast-forwarded if present. |
@@ -108,8 +111,60 @@ mouse, or use your shell's or tmux's copy mode. Add the page to the home
 screen for a full-screen terminal without browser bars.
 
 A phone that locks or switches apps drops the connection; ttyd reconnects
-on return and starts a new shell. Run `tmux new -A -s main` (or make it
-`WEBTERM_SHELL`) if a session should survive that.
+on return and starts a new shell. Open a [session](#sessions) if the
+shell should survive that.
+
+### Sessions
+
+ttyd starts one shell per connection, and the shell ends with it. The
+image therefore lets ttyd run `webterm-session`, which starts the shell as
+before, or, when the page URL asks for it, a named tmux session that
+keeps running without a connection:
+
+| URL | What opens |
+| --- | --- |
+| `https://host/` | A shell, as before. |
+| `https://host/?arg=attach&arg=main` | The tmux session `main`, created if it does not exist. Reload, lock the phone, come back from another device: the same screen. |
+| `https://host/?arg=attach&arg=main&arg=mouse` | The same with tmux mouse mode on, so a swipe or the wheel scrolls tmux's history. |
+
+Bookmark the second form (or add it to the home screen) for a terminal
+that is always where you left it. The sessions are ordinary tmux sessions
+of the user: `tmux ls` shows them, and your tmux configuration applies.
+
+The same mechanism is a small API for clients such as the
+[Android app](#android-app). A websocket opened with one of these
+arguments gets one line, `WEBTERM-API:` and a JSON object. The client
+closes the connection when it has read the line (the server does after
+five seconds):
+
+| Arguments | Reply |
+| --- | --- |
+| `arg=info` | `{"ok":true,"api":1,"sessions":true}` (`sessions` is false without tmux) |
+| `arg=list` | `{"ok":true,"sessions":[{"name":"main","windows":1,"attached":0,"created":1700000000,"activity":1700000300}]}` |
+| `arg=kill&arg=NAME` | `{"ok":true}`, or `{"ok":false,"error":"no such session"}` |
+
+It runs on the terminal's own websocket, behind whatever authentication
+protects the terminal, so there is no second port or login to configure,
+and it offers nothing a logged-in user could not type. Arguments are
+still checked strictly: only these verbs, names of at most 32 letters,
+digits, `-` and `_`, and nothing else is ever executed.
+`WEBTERM_SESSIONS=false` turns all of it off; ttyd then runs the shell
+directly and ignores URL arguments. `python3 e2e/webterm_e2e.py URL --api
+list` talks to it from a script.
+
+## Android app
+
+`webterm-android/` is a native Android client (Flutter): the same
+terminal without a browser around it. It speaks ttyd's websocket protocol
+and logs in with the same user name and password as the web page, so
+there is one set of accounts. Sessions are tmux sessions on the server:
+the app lists, starts and ends them, and reattaches by itself after the
+phone was locked, the network changed or the app was in the background.
+It also has a key bar (Esc, Tab, sticky Ctrl and Alt, arrows and more),
+several terminals as tabs, pinch to change the font size, colour schemes,
+copy and paste, and saved snippets. See
+[webterm-android/README.md](webterm-android/README.md) for building and
+releasing it.
 
 ### Persistent home
 
@@ -187,9 +242,8 @@ the shell (`cat`, `less`), so the prompt should be idle.
 
 ## Roadmap
 
-Ideas, not promises: a native Android client speaking ttyd's websocket
-protocol, session persistence (tmux attach by default), and OIDC instead
-of basic auth. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Ideas, not promises: a session picker in the web page, copying text by
+touch in the browser, and OIDC instead of basic auth. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## License
 

@@ -18,3 +18,7 @@ image and its own chart values elsewhere.
   screenshot.
 - Functions stay short (about 30 lines; refactor past 50). Comments say
   why, and are updated with the code.
+- `webterm-android/` is the Android app; its own rules are in
+  `webterm-android/AGENTS.md`. `just android-test` must pass for changes
+  there, and a change to `image/webterm-session` runs `just android-e2e`
+  too: the app is its client.

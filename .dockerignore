@@ -1,0 +1,4 @@
+# The image is built from image/ and third_party/ only. Without this the
+# app's build output (hundreds of MB) would be sent as build context.
+.git/
+webterm-android/

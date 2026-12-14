@@ -13,6 +13,10 @@ standard library:
   fish draw a prompt.
 - Once --prompt matches, --run is typed. Each --expect regex must match a
   whole line of its output.
+- --arg values are sent as ttyd URL arguments, which webterm-session
+  reads: --arg attach --arg NAME runs the same checks inside a tmux
+  session. --api list|info|kill NAME sends a session request instead and
+  expects its one-line JSON reply.
 
 The password comes from $WEBTERM_PASSWORD or --password-command and is
 never printed. --bad-password sends a dummy password, which must make the
@@ -37,7 +41,14 @@ import urllib.parse
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 DONE = 'WEBTERM_E2E_DONE'
+# What is typed to print DONE: the two halves are joined by the shell
+# (sh, bash, zsh and fish all concatenate adjacent quoted strings), so the
+# echoed command line never contains DONE itself. The marker can then be
+# found anywhere in the output, also inside tmux, which redraws the
+# screen and does not put it at the start of a line.
+DONE_TYPED = 'WEBTERM_E2E_""DONE'
 BAD_PASSWORD = b'webterm-e2e-bad-password'
+API_MARK = 'WEBTERM-API:'
 
 
 class CheckFailed(Exception):
@@ -269,11 +280,18 @@ def check_upgrade(host, head, key):
         raise CheckFailed('%s: websocket accept mismatch' % host)
 
 
-def open_ws(target, auth):
+def ws_path(args):
+    """The websocket path; args become ttyd URL arguments (?arg=a&arg=b)."""
+    if not args:
+        return '/ws'
+    return '/ws?' + urllib.parse.urlencode([('arg', arg) for arg in args])
+
+
+def open_ws(target, auth, args=()):
     """Upgrades GET /ws; returns (socket, bytes already read past the head)."""
     ss = target.connect()
     key = base64.b64encode(os.urandom(16)).decode()
-    lines = ['GET /ws HTTP/1.1', 'Host: %s' % target.host_header,
+    lines = ['GET %s HTTP/1.1' % ws_path(args), 'Host: %s' % target.host_header,
              'Upgrade: websocket', 'Connection: Upgrade',
              'Sec-WebSocket-Key: %s' % key, 'Sec-WebSocket-Version: 13',
              'Sec-WebSocket-Protocol: tty']
@@ -377,16 +395,17 @@ class Probe:
 
 
 def plain(data):
-    """Strips CSI, OSC and DCS sequences from terminal output."""
+    """Strips CSI, OSC, DCS and charset sequences from terminal output."""
     text = data.decode('utf-8', 'replace')
     text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', text)
     text = re.sub(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)', '', text)
+    text = re.sub(r'\x1b[()][0-9A-Za-z]', '', text)  # charset selection
     return re.sub(r'\x1bP.*?\x1b\\', '', text, flags=re.S)
 
 
 def check_output(host, text, expects):
     """Fails unless every expect regex matches a line before the marker."""
-    done = re.search(r'(?m)^%s\s*$' % DONE, text)
+    done = re.search(DONE, text)
     if done is None:
         raise CheckFailed('%s: command did not finish' % host)
     lines = [line.strip() for line in text[:done.start()].splitlines()]
@@ -438,11 +457,11 @@ class Session:
         text = plain(bytes(self.output))
         last = text.rstrip('\r\n').rsplit('\n', 1)[-1]
         if not self.sent_cmd and re.search(self.opts.prompt, last):
-            cmd = '%s; echo %s\r' % (self.opts.run, DONE)
+            cmd = '%s; echo %s\r' % (self.opts.run, DONE_TYPED)
             self.send_input(cmd.encode())
             self.sent_cmd = True
             return False
-        return self.sent_cmd and re.search(r'(?m)^%s\s*$' % DONE, text) is not None
+        return self.sent_cmd and DONE in text
 
     def run(self):
         """Drives the session until the marker, or fails on timeout."""
@@ -457,12 +476,58 @@ class Session:
         raise CheckFailed('%s: timed out waiting for %s' % (self.target.host, what))
 
 
+def api_reply(output):
+    """The decoded WEBTERM-API line in terminal output, or None."""
+    for line in plain(output).splitlines():
+        if line.strip().startswith(API_MARK):
+            try:
+                return json.loads(line.strip()[len(API_MARK):])
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def api(target, auth, token, opts):
+    """Sends one webterm-session request (--api) and checks its reply.
+
+    The server answers with one WEBTERM-API line and closes. A server
+    without sessions ignores the arguments and starts a shell instead, so
+    no reply before the timeout means "not supported".
+    """
+    ss, rest = open_ws(target, auth, opts.api)
+    output, buf = bytearray(), bytearray(rest)
+    try:
+        init = json.dumps({'AuthToken': token, 'columns': 200, 'rows': 24})
+        ss.sendall(encode_frame(1, init.encode()))
+        ss.settimeout(opts.timeout)
+        while api_reply(bytes(output)) is None:
+            opcode, data = read_frame(ss, buf)
+            if opcode == 0x8:
+                break
+            if opcode == 0x2 and data[:1] == b'0':
+                output += data[1:]
+    except (socket.timeout, CheckFailed):
+        pass
+    finally:
+        ss.close()
+    reply = api_reply(bytes(output))
+    if reply is None:
+        raise CheckFailed('%s: no API reply to %s' % (target.host, ' '.join(opts.api)))
+    print('%s: api %s -> %s' % (target.host, ' '.join(opts.api), json.dumps(reply, sort_keys=True)))
+    if not reply.get('ok'):
+        raise CheckFailed('%s: api %s failed: %s' % (target.host, opts.api[0], reply.get('error')))
+    text = json.dumps(reply, sort_keys=True)
+    missing = [rx for rx in opts.expect if not re.search(rx, text)]
+    if missing:
+        raise CheckFailed('%s: api reply did not match %s' % (target.host, ', '.join(missing)))
+
+
 def shell(target, auth, token, opts):
     """Opens the terminal websocket and runs the session checks."""
-    ss, rest = open_ws(target, auth)
+    ss, rest = open_ws(target, auth, opts.arg)
     try:
-        # Wide enough that the typed command stays on one line: a wrap
-        # would put the marker at column 0 of the echo before it runs.
+        # Wide enough that the typed command and its output lines stay on
+        # one line each, so --expect can match whole lines.
         init = json.dumps({'AuthToken': token, 'columns': 200, 'rows': 24})
         ss.sendall(encode_frame(1, init.encode()))
         Session(target, ss, rest, opts).run()
@@ -490,7 +555,11 @@ def check(target, user, secret, opts):
     code, body = request(target, '/token', auth)
     if code != 200:
         raise CheckFailed('%s: GET /token returned %d' % (target.host, code))
-    shell(target, auth, token_from(target.host, body), opts)
+    token = token_from(target.host, body)
+    if opts.api:
+        api(target, auth, token, opts)
+    else:
+        shell(target, auth, token, opts)
 
 
 def parse_args(argv):
@@ -506,7 +575,14 @@ def parse_args(argv):
                    help='regex for the last output line of a ready prompt')
     p.add_argument('--run', default='id -un', help='command typed at the prompt')
     p.add_argument('--expect', action='append', default=[],
-                   help='regex an output line must fully match (repeatable)')
+                   help='regex an output line must fully match; with --api, '
+                        'a regex found in the JSON reply (repeatable)')
+    p.add_argument('--arg', action='append', default=[],
+                   help='ttyd URL argument for the session, e.g. --arg attach '
+                        '--arg main for a tmux session (repeatable)')
+    p.add_argument('--api', nargs='+', metavar='WORD',
+                   help='send a webterm-session request instead of opening a '
+                        'shell: list, info, or kill NAME')
     p.add_argument('--timeout', type=float, default=30, help='seconds per session')
     return p.parse_args(argv)
 

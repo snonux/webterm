@@ -90,13 +90,35 @@ class Output(unittest.TestCase):
         e2e.check_output('h', text, ['term', '0'])
 
     def test_marker_in_echo_only_is_not_done(self):
-        text = '$ id; echo %s' % e2e.DONE
+        text = '$ id; echo %s' % e2e.DONE_TYPED
         with self.assertRaises(e2e.CheckFailed):
             e2e.check_output('h', text, [])
+
+    def test_marker_is_found_inside_a_redrawn_screen(self):
+        # tmux: status line and marker arrive without a line break between.
+        text = 'term\n[main] 0:fish* 08:26%s\n' % e2e.DONE
+        e2e.check_output('h', text, ['term'])
+
+    def test_plain_strips_charset_selection(self):
+        self.assertEqual(e2e.plain(b'a\x1b(Bb'), 'ab')
 
     def test_missing_expectation(self):
         with self.assertRaises(e2e.CheckFailed):
             e2e.check_output('h', 'other\n%s\n' % e2e.DONE, ['term'])
+
+
+class Api(unittest.TestCase):
+    def test_ws_path_carries_url_arguments(self):
+        self.assertEqual(e2e.ws_path([]), '/ws')
+        self.assertEqual(e2e.ws_path(['attach', 'a b']), '/ws?arg=attach&arg=a+b')
+
+    def test_reply_is_found_between_escapes_and_other_lines(self):
+        out = b'\x1b[?2004hnoise\r\nWEBTERM-API:{"ok":true,"sessions":[]}\r\n'
+        self.assertEqual(e2e.api_reply(out), {'ok': True, 'sessions': []})
+
+    def test_no_reply_and_broken_json(self):
+        self.assertIsNone(e2e.api_reply(b'term@host ~> '))
+        self.assertIsNone(e2e.api_reply(b'WEBTERM-API:{"ok":tr'))
 
 
 class Targets(unittest.TestCase):

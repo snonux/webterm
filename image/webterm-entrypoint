@@ -13,6 +13,12 @@
 #                          webterm-build-index: ttyd's page plus the
 #                          phone and touch additions). Empty: ttyd's own
 #                          built-in page.
+#   WEBTERM_SESSIONS       true (default): ttyd runs webterm-session, which
+#                          starts the shell and, on request (URL
+#                          arguments, ttyd -a), attaches a named tmux
+#                          session or lists and ends sessions. false:
+#                          ttyd runs the shell itself and ignores URL
+#                          arguments.
 #   WEBTERM_HOME_SKEL      skeleton copied into $HOME on every start
 #                          (default /usr/local/share/webterm/home-skel).
 #   WEBTERM_DOTFILES_URL   git URL of a dotfiles repository (optional).
@@ -130,6 +136,16 @@ if [ -n "$index" ]; then
     [ -r "$index" ] || die "cannot read WEBTERM_INDEX $index"
     set -- -I "$index"
 fi
+# Sessions: ttyd -a hands the URL's arg= values to webterm-session, which
+# accepts a fixed set of requests and runs the shell otherwise. Without
+# the wrapper (a derived image that removed it) the shell runs directly.
+program=$shell
+if [ "${WEBTERM_SESSIONS:-true}" = true ] && command -v webterm-session >/dev/null 2>&1; then
+    WEBTERM_SESSION_SHELL=$shell
+    export WEBTERM_SESSION_SHELL
+    program=webterm-session
+    set -- "$@" -a
+fi
 # WEBTERM_TTYD_ARGS is word-split on purpose: it carries several flags.
 # shellcheck disable=SC2086
-exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" "$@" ${WEBTERM_TTYD_ARGS:-} "$shell"
+exec ttyd -W -i 0.0.0.0 -p "${WEBTERM_PORT:-7681}" "$@" ${WEBTERM_TTYD_ARGS:-} "$program"

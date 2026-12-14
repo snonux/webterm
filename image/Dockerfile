@@ -27,6 +27,8 @@ LABEL org.opencontainers.image.title="webterm" \
 COPY image/install-ttyd /usr/local/libexec/webterm/install-ttyd
 COPY image/webterm-entrypoint /usr/local/bin/webterm-entrypoint
 COPY image/webterm-freeze-home /usr/local/bin/webterm-freeze-home
+# What ttyd runs per connection: the shell, or a named tmux session.
+COPY image/webterm-session /usr/local/bin/webterm-session
 # The additions to ttyd's page (viewport, touch key bar, keyboard-aware
 # sizing) and the script that builds the served page from them.
 COPY image/webterm-build-index /usr/local/bin/webterm-build-index

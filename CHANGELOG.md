@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- Sessions: ttyd now runs `webterm-session`, which starts the shell as
+  before or, with `?arg=attach&arg=NAME` in the URL, a named tmux session
+  that outlives the connection. `arg=list`, `arg=kill&arg=NAME` and
+  `arg=info` answer with one `WEBTERM-API:` JSON line, for clients.
+  `WEBTERM_SESSIONS=false` restores the old behaviour.
+- Android app in `webterm-android/` (Flutter): sessions that survive a
+  locked phone, the same login as the web page, key bar, tabs, pinch
+  zoom, colour schemes, copy and paste, snippets.
+- e2e: `--arg` opens the session with URL arguments, `--api` sends a
+  session request. The completion marker is typed in two halves and found
+  anywhere in the output, so the check also works inside tmux.
+
 ## 0.3.1
 
 - Entrypoint: a directory at `WEBTERM_DOTFILES_DIR` that is not a git

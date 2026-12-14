@@ -1,0 +1,13 @@
+Webterm is a terminal for your own webterm server: a shell on your machine, in an app instead of a browser tab. It talks to the server over HTTPS with the same user name and password as the web page.
+
+* Sessions that survive: the app lists, starts and ends tmux sessions on the server. Lock the phone, change networks or switch apps, and the terminal is where you left it. The same session can be open in a browser.
+* Reconnects by itself, and at once when the app comes back to the foreground.
+* Key bar with Esc, Tab, sticky Ctrl and Alt, arrows, Home, End, PgUp, PgDn and the symbols a phone keyboard hides. Hold an arrow to repeat it.
+* Several terminals at once, as tabs.
+* Swipe to scroll the session's history, pinch to change the font size.
+* Colour schemes: Dark, Black, Solarized, Gruvbox, Dracula, Light.
+* Copy by long-press and drag, paste, and saved snippets you send with one tap.
+* Hardware keyboards work as on a desktop.
+* Passwords are stored in the Android keystore. No accounts, no tracking, no network access except to the servers you add.
+
+You need a server running webterm (https://github.com/snonux/webterm), a container image and Helm chart around ttyd. Version 0.4 or newer offers sessions; with an older server or plain ttyd the app opens a plain shell.
