@@ -8,6 +8,7 @@ import 'package:webterm/net/ttyd_connection.dart';
 import 'package:webterm/state/providers.dart';
 import 'package:webterm/storage/store.dart';
 import 'package:webterm/terminal/terminal_session.dart';
+import 'package:webterm/terminal/themes.dart';
 import 'package:webterm/ui/sessions_screen.dart';
 import 'package:xterm/xterm.dart';
 
@@ -170,6 +171,22 @@ void main() {
     expect(find.byType(TerminalView), findsNothing);
     expect(fake.sessions, containsAll(['main', 'second']));
     expect(fake.terminals.every((c) => c.closedByClient), isTrue);
+  });
+
+  testWidgets('a changed colour scheme and font size apply to the open terminal', (tester) async {
+    final (_, _, container) = await pumpApp(tester, servers: [home]);
+    await tester.tap(find.text('main'));
+    await tester.pumpAndSettle();
+    TerminalView view() => tester.widget<TerminalView>(find.byType(TerminalView));
+    expect(view().theme.background, themeNamed('Dark').background);
+
+    final settings = container.read(settingsProvider.notifier);
+    settings.update(container.read(settingsProvider).copyWith(theme: 'Solarized Light', fontSize: 20));
+    await tester.pump();
+    expect(view().theme.background, themeNamed('Solarized Light').background);
+    expect(view().textStyle.fontSize, 20);
+    expect(tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor,
+        themeNamed('Solarized Light').background);
   });
 
   test('session descriptions', () {

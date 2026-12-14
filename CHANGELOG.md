@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Android app: the terminal's size is sent again once the connection is
+  made (a first layout during a slow connect was lost, so tmux drew for
+  80x24); the store screenshots can be retaken with
+  `just android-screenshots`.
+
 ## 0.4.0
 
 - Sessions: ttyd now runs `webterm-session`, which starts the shell as

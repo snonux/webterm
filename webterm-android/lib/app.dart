@@ -41,6 +41,7 @@ class _WebtermAppState extends ConsumerState<WebtermApp> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Webterm',
+        debugShowCheckedModeBanner: false,
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
         home: const ServersScreen(),

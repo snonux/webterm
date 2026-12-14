@@ -67,3 +67,10 @@ android-e2e:
 android-device-e2e device:
     cd webterm-android && flutter test integration_test -d {{device}} \
         --dart-define=WEBTERM_URL=http://10.0.2.2:{{PORT}}
+
+# Android app: retake the store listing's screenshots in an emulator
+# against the local container (`just run` first).
+android-screenshots device:
+    cd webterm-android && flutter drive --driver=test_driver/integration_test.dart \
+        --target=integration_test/screenshots_test.dart -d {{device}} \
+        --dart-define=WEBTERM_URL=http://10.0.2.2:{{PORT}}

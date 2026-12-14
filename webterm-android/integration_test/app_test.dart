@@ -92,12 +92,32 @@ void main() {
     await tapWhenShown(tester, find.text('Test server'), 'the server');
     await tapWhenShown(tester, find.text('New session'), 'the session list');
     await until(tester, () => find.byType(TextField).evaluate().isNotEmpty, 'the name dialog');
+    // Let the dialog finish opening and take the focus: text entered
+    // before that is replaced by the suggested name.
+    await tester.pump(const Duration(milliseconds: 800));
     await tester.enterText(find.byType(TextField), name);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(name), findsOneWidget);
     await tapWhenShown(tester, find.text('Start'), 'the Start button');
+    // A failing run must not leave its session on the server.
+    addTearDown(() async {
+      try {
+        final api = await container.read(serversProvider.notifier).api(current().server);
+        await api.kill(name);
+      } on Object {
+        // Ended by the test itself, as it should be.
+      }
+    });
     await until(tester, () => find.byType(TerminalView).evaluate().isNotEmpty, 'the terminal');
+    expect(current().sessionName, name);
     await until(tester, () => current().state == LinkState.connected, 'the connection');
     await until(tester, () => screen().trim().isNotEmpty, 'a prompt');
     await run('echo DEVICE_""ONE', 'DEVICE_ONE');
+
+    // tmux draws for the size of this screen, keyboard included: the
+    // terminal's rows and columns arrived at the server.
+    final size = '${current().terminal.viewWidth}x${current().terminal.viewHeight}';
+    await run("tmux display-message -p 'size=#{client_width}x#{client_height}'", 'size=$size');
 
     // The key bar: a pipe from the bar, then Ctrl-C from the bar's Ctrl.
     current().terminal.textInput('echo x1 ');

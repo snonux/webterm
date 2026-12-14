@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webterm/models.dart';
 import 'package:webterm/net/session_api.dart';
@@ -61,6 +63,19 @@ void main() {
       expect(fake.terminals.single.args, ['attach', 'main', 'mouse']);
       expect(fake.terminals.single.columns, session.terminal.viewWidth);
       expect(fake.endpoints.single.password, 'p');
+    });
+
+    test('a size the view got while still connecting is sent once attached', () async {
+      final fake = FakeServer();
+      final slow = Completer<void>();
+      fake.gate = slow.future;
+      final session = newSession(fake);
+      await settle();
+      session.terminal.resize(53, 23); // the first layout, mid-connect
+      slow.complete();
+      await settle();
+      final conn = fake.terminals.single;
+      expect([conn.columns, conn.rows], [53, 23]);
     });
 
     test('a plain shell sends no arguments; mouse mode can be off', () async {

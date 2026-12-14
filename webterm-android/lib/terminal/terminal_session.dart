@@ -147,6 +147,10 @@ class TerminalSession extends ChangeNotifier {
       onError: (_) => _closed(connection),
       cancelOnError: true,
     );
+    // The view may have been laid out (or the keyboard opened) while this
+    // connection was still being made: those resizes had nowhere to go, so
+    // the size is sent again now.
+    connection.resize(terminal.viewWidth, terminal.viewHeight);
     _attempt = 0;
     error = null;
     _set(LinkState.connected);
@@ -171,7 +175,9 @@ class TerminalSession extends ChangeNotifier {
     _frames = null;
     if (connection.closeCode == 1000) return _set(LinkState.ended);
     if (!isPersistent) {
-      error = 'The connection was lost, and the shell with it';
+      // ttyd ends a plain shell's socket without a close code, so an
+      // exited shell and a lost link look the same here.
+      error = 'The shell ended: it exited, or the connection was lost';
       return _set(LinkState.lost);
     }
     error = 'Connection lost';

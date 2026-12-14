@@ -71,6 +71,9 @@ class FakeServer {
   /// Thrown by the next opens while set.
   TtydException? failure;
 
+  /// While set, an open does not finish until it completes: a slow network.
+  Future<void>? gate;
+
   final connections = <FakeConnection>[];
   final endpoints = <Endpoint>[];
 
@@ -89,6 +92,7 @@ class FakeServer {
     final failure = this.failure;
     if (failure != null) throw failure;
     final connection = FakeConnection(args, columns, rows);
+    await gate;
     connections.add(connection);
     scheduleMicrotask(() => _answer(connection));
     return connection;

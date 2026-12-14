@@ -6,6 +6,7 @@
 /// tmux session of its own and ends it again.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -114,8 +115,13 @@ void main() {
     final out = capture(shell);
     await until(() => out.isNotEmpty, 'the prompt');
     shell.input(utf8.encode(typedMarker));
+    // Slow with fish (about 10 s): this raw connection answers none of the
+    // terminal queries fish sends at start, and fish waits for them. The
+    // app's terminal answers, so a real shell opens at once.
     await until(() => out.toString().contains(marker), 'the command output');
-    await shell.close();
+    // Not awaited: ttyd ends a plain shell's socket without a close
+    // frame, so the goodbye would only time out.
+    unawaited(shell.close());
   });
 
   test('ending the session removes it', () async {
