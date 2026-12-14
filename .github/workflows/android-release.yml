@@ -1,10 +1,6 @@
 # Release workflow for the Android app in webterm-android/, from the
 # snonux/fdroid template (docs/templates/release.yml there).
 #
-# This file is staged here because an agent's token cannot write under
-# .github/workflows/. It takes effect once moved there:
-#   git mv ci/workflows/android-release.yml .github/workflows/
-#
 # The image and chart use vX.Y.Z tags, so the app uses android-vX.Y.Z. A
 # pushed android-vX.Y.Z tag, or a manual run with tag=android-vX.Y.Z, builds
 # the per-ABI release APKs with the app's release key and attaches them to

@@ -78,5 +78,5 @@ keystore), `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD` and
 with the debug key and cannot update a released install. Never commit a
 keystore or `key.properties`.
 
-The workflow files are kept in `ci/workflows/` until they are moved to
-`.github/workflows/` (see the comment at the top of each).
+The workflows are `.github/workflows/android-release.yml` and
+`android-ci.yml`. The release key is kept outside the repository.

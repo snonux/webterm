@@ -1,9 +1,5 @@
 # Checks for the Android app in webterm-android/.
 #
-# Staged here because an agent's token cannot write under
-# .github/workflows/; it takes effect once moved there:
-#   git mv ci/workflows/android-ci.yml .github/workflows/
-#
 # Analysis, unit and widget tests, a debug APK (so a broken Gradle setup
 # shows up here and not in a release), and the live test over real sockets
 # against a server built from this commit.
