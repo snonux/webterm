@@ -1,1 +1,1 @@
-Swipe scrolls tmux history; long-press copy works after scrolling; works with webterm 0.4.1 servers (origin check); fixes for sticky Ctrl/Alt, tabs and connection errors.
+Pasting a single character now inserts it as text even when a control key is active.
