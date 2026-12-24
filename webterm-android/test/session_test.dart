@@ -209,6 +209,38 @@ void main() {
       expect(fake.terminals.single.typed, ['uptime', '\r', 'ls']);
     });
 
+    test('a single pasted character stays literal while Ctrl or Alt waits', () async {
+      final fake = FakeServer();
+      final session = newSession(fake);
+      await settle();
+      final pastes = [
+        () => session.paste('c'),
+        () => session.sendSnippet(const Snippet(name: 'c', text: 'c', enter: false)),
+        // Ctrl+V on a hardware keyboard: xterm.dart's view calls this itself.
+        () => session.terminal.paste('c'),
+      ];
+      for (final paste in pastes) {
+        for (final kind in [ExtraKeyKind.ctrl, ExtraKeyKind.alt]) {
+          session.pressKey(ExtraKey.modifier(kind.name, kind));
+          paste();
+          expect([session.ctrl, session.alt], [false, false]); // used up
+        }
+      }
+      expect(fake.terminals.single.typed, List.filled(6, 'c'));
+    });
+
+    test('Enter after a snippet stays plain while Alt waits, also when bracketed', () async {
+      final fake = FakeServer();
+      final session = newSession(fake);
+      await settle();
+      final conn = fake.terminals.single;
+      conn.output('\x1b[?2004h'); // the shell asks for bracketed pastes
+      await settle();
+      session.pressKey(const ExtraKey.modifier('Alt', ExtraKeyKind.alt));
+      session.sendSnippet(const Snippet(name: 'c', text: 'c'));
+      expect(conn.typed, ['\x1b[200~c\x1b[201~', '\r']);
+    });
+
     test('a lost link is reattached to the same session', () async {
       final fake = FakeServer();
       final session = newSession(fake);

@@ -58,7 +58,11 @@ class TerminalSession extends ChangeNotifier {
     this.open = openTtyd,
     this.onBell,
   }) {
-    terminal = Terminal(maxLines: 10000, onBell: () => onBell?.call());
+    terminal = _SessionTerminal(
+      maxLines: 10000,
+      onBell: () => onBell?.call(),
+      beforePaste: _clearModifiers,
+    );
     terminal.onOutput = _typed;
     terminal.mouseHandler = mouseHandler;
     terminal.onResize = (columns, rows, _, _) => _connection?.resize(columns, rows);
@@ -220,8 +224,9 @@ class TerminalSession extends ChangeNotifier {
   /// one-shot modifiers and uses them up, whatever its length (an emoji or
   /// a swiped word is sent as it is, but Ctrl must not stay armed for the
   /// key after it). Reports the terminal writes by itself (mouse, focus,
-  /// status replies, a bracketed paste) start with ESC and are not typing:
-  /// a tap on the screen must not use up a waiting Ctrl.
+  /// status replies) start with ESC and are not typing: a tap on the
+  /// screen must not use up a waiting Ctrl. A pasted character looks typed
+  /// here, so [_SessionTerminal] has the modifiers dropped before a paste.
   void _typed(String data) {
     final report = data.length > 1 && data.codeUnitAt(0) == 0x1b;
     final out = report ? data : applyModifiers(data, ctrl: ctrl, alt: alt);
@@ -259,7 +264,8 @@ class TerminalSession extends ChangeNotifier {
   /// Sends text as if pasted (bracketed when the shell asked for it).
   void paste(String text) => terminal.paste(text);
 
-  /// Sends a snippet; Enter is typed, not pasted, so it runs the line.
+  /// Sends a snippet; Enter is typed, not pasted, so it runs the line. The
+  /// paste before it drops a waiting Alt, which would make it Alt-Enter.
   void sendSnippet(Snippet snippet) {
     terminal.paste(snippet.text);
     if (snippet.enter) terminal.keyInput(TerminalKey.enter);
@@ -306,6 +312,22 @@ class TerminalSession extends ChangeNotifier {
     unawaited(_connection?.close());
     controller.dispose();
     super.dispose();
+  }
+}
+
+/// A terminal that calls [beforePaste] ahead of every paste. A paste and a
+/// typed key reach [onOutput] alike, so with Ctrl waiting a pasted "c"
+/// would be sent as Ctrl-C. Done here and not in [TerminalSession.paste]
+/// because xterm.dart's view also pastes by itself, on Ctrl-V from a
+/// hardware keyboard.
+class _SessionTerminal extends Terminal {
+  _SessionTerminal({required this.beforePaste, super.maxLines, super.onBell});
+  final VoidCallback beforePaste;
+
+  @override
+  void paste(String text) {
+    beforePaste();
+    super.paste(text);
   }
 }
 

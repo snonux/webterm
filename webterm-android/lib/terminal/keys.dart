@@ -67,10 +67,11 @@ const extraKeys = <ExtraKey>[
 
 /// What typing [text] sends with Ctrl and/or Alt held.
 ///
-/// Only a single character is modified: a paste or a swipe-typed word is
-/// sent as it is. Ctrl maps @, A-Z, [ \ ] ^ _ and ? to control codes as a
-/// hardware keyboard does (lower case counts as upper case, space as @);
-/// Alt prefixes Escape.
+/// Only a single character is modified: a swipe-typed word is sent as it
+/// is. A pasted character cannot be told from a typed one here, so the
+/// session drops the modifiers before a paste. Ctrl maps @, A-Z,
+/// [ \ ] ^ _ and ? to control codes as a hardware keyboard does (lower
+/// case counts as upper case, space as @); Alt prefixes Escape.
 String applyModifiers(String text, {required bool ctrl, required bool alt}) {
   if (text.length != 1 || (!ctrl && !alt)) return text;
   var out = text;
